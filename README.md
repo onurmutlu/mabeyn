@@ -4,6 +4,8 @@
 AI asistan. Web'den satılan bir SaaS: `/` satış sitesi, `/app` panel. Panel hem tarayıcıda (Telegram ile giriş)
 hem Telegram içinde Mini App olarak açılır. Abonelik Telegram Stars ile.
 
+> Bir [SiyahKare](https://siyahkare.com) ürünü · Durum: geliştiriliyor · [Ürün sayfası](https://siyahkare.com/#/products/vekil)
+
 *English summary at the end.*
 
 ## Nasıl çalışır
