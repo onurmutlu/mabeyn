@@ -67,10 +67,15 @@
   // ------------------------------------------------------------ state rendering
   function render(next) {
     state = next;
-    $("product").textContent = state.product_name || "Vekil";
+    $("product").textContent = state.product_name || "Mabeyn";
     $("bot-handle").textContent = state.bot_username ? `@${state.bot_username}` : "bu botu";
 
-    const ready = state.connected && state.can_reply;
+    const telegramReady = state.connected && state.can_reply;
+    const channels = state.channels || [];
+    const ready = telegramReady || channels.length > 0;
+    const names = { whatsapp: "WhatsApp", instagram: "Instagram" };
+    $("channels-card").hidden = !channels.length;
+    $("channel-list").replaceChildren(...channels.map((c) => el("li", "", `${names[c.kind]} · ${c.label}`)));
     $("connect-card").hidden = ready;
     $("connect-state").textContent = !state.connected
       ? "Henüz bağlı değil. Bağladığında bota bildirim gelecek."
@@ -80,7 +85,7 @@
     toggle.checked = state.active;
     toggle.disabled = !ready;
     $("status-line").textContent = !ready ? "Kurulum bekliyor"
-      : state.active ? `Açık · ${state.quota.left} yanıt hakkı kaldı` : "Kapalı · müşterilere cevap vermiyor";
+      : state.active ? (state.quota.plan === "internal" ? "Açık" : `Açık · ${state.quota.left} yanıt hakkı kaldı`) : "Kapalı · müşterilere cevap vermiyor";
 
     const form = $("profile");
     for (const [key, value] of Object.entries(state.profile)) {
@@ -92,12 +97,12 @@
   function renderPlan() {
     const q = state.quota;
     const used = q.limit - q.left;
-    $("plan-title").textContent = q.plan === "paid" ? "Pro plan" : "Deneme";
+    $("plan-title").textContent = q.plan === "internal" ? "İç kullanım" : q.plan === "paid" ? "Pro plan" : "Deneme";
     $("meter-fill").style.width = `${q.limit ? Math.min(100, (used / q.limit) * 100) : 100}%`;
-    $("plan-usage").textContent = `${used} / ${q.limit} AI yanıtı kullanıldı`;
+    $("plan-usage").textContent = q.plan === "internal" ? "Yanıt sınırı yok." : `${used} / ${q.limit} AI yanıtı kullanıldı`;
     $("plan-until").textContent = q.plan_until
       ? `Yenileme: ${new Date(q.plan_until * 1000).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })}` : "";
-    $("buy-card").hidden = q.plan === "paid" || !state.plan.sales_enabled;
+    $("buy-card").hidden = q.plan !== "trial" || !state.plan.sales_enabled;
     $("plan-price").textContent = String(state.plan.stars);
     const features = $("plan-features");
     features.replaceChildren(...[
@@ -195,8 +200,9 @@
       : el("span", "badge", "Asistan cevaplıyor");
     head.append(badge);
     card.append(head);
-    if (chat.username) card.append(el("span", "muted small", `@${chat.username}`));
+    if (chat.username) card.append(el("span", "muted small", chat.channel === "whatsapp" ? `+${chat.username}` : `@${chat.username}`));
     card.append(el("p", "muted small", chat.status === "handoff" && chat.reason ? `Neden: ${chat.reason}` : chat.last_text));
+    if (chat.channel !== "telegram") card.append(conversationBox(chat));
     if (chat.status === "handoff" || chat.paused) {
       const resume = el("button", "btn ghost", "Asistan devam etsin");
       resume.addEventListener("click", async () => {
@@ -211,6 +217,45 @@
       card.append(resume);
     }
     return card;
+  }
+
+  // WhatsApp/Instagram: read the conversation and answer from here.
+  function conversationBox(chat) {
+    const box = el("details");
+    box.append(el("summary", "", `${chat.channel === "whatsapp" ? "WhatsApp" : "Instagram"} · konuşmayı aç`));
+    const history = el("div", "thread");
+    const form = el("form", "composer");
+    const input = el("input");
+    input.maxLength = 1000;
+    input.required = true;
+    input.placeholder = "Cevabını yaz";
+    const send = el("button", "btn", "Gönder");
+    send.type = "submit";
+    form.append(input, send);
+    box.append(history, form);
+    const paint = (messages) => {
+      history.replaceChildren(...messages.map((m) => el("div", `bubble ${m.role === "customer" ? "customer" : "assistant"}`, m.text)));
+      history.scrollTop = history.scrollHeight;
+    };
+    box.addEventListener("toggle", async () => {
+      if (!box.open) return;
+      try { paint(await api(`/api/chats/${chat.chat_id}/messages`)); } catch (error) { toast(error.message); }
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      send.disabled = true;
+      try {
+        paint(await api(`/api/chats/${chat.chat_id}/reply`, { method: "POST", body: JSON.stringify({ text }) }));
+        input.value = "";
+        toast("Gönderildi");
+      } catch (error) {
+        toast(error.message);
+      }
+      send.disabled = false;
+    });
+    return box;
   }
 
   async function buy() {

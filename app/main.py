@@ -1,19 +1,23 @@
 """FastAPI app: owner dashboard (Mini App), its API and the Telegram webhook."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hmac
+import json
 import logging
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import initdata, webauth
 from .config import Settings
 from .llm import make_llm
+from .meta import MetaAPI, parse_webhook, valid_signature
 from .service import ServiceError, Vekil, process_update
 from .store import Store
 from .telegram import BotAPI, TelegramError
@@ -45,6 +49,10 @@ class Toggle(BaseModel):
     active: bool
 
 
+class Reply(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
 class PlaygroundMessage(BaseModel):
     from_: str = Field(alias="from", pattern="^(customer|assistant)$")
     text: str = Field(min_length=1, max_length=1000)
@@ -54,20 +62,33 @@ class Playground(BaseModel):
     messages: list[PlaygroundMessage] = Field(min_length=1, max_length=20)
 
 
-def create_app(settings: Settings | None = None, store: Store | None = None, api=None, llm=None) -> FastAPI:
+def create_app(settings: Settings | None = None, store: Store | None = None, api=None, llm=None,
+               meta=None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or Store(settings.db_path)
     own_api, own_llm = api is None, llm is None
     api = api or BotAPI(settings.bot_token)
     llm = llm or make_llm(settings.llm_provider, settings.llm_api_key, settings.llm_model)
-    service = Vekil(api, llm, settings, store)
+    own_meta = meta is None and settings.meta_enabled
+    if own_meta:
+        meta = MetaAPI(settings.meta_api_version)
+    service = Vekil(api, llm, settings, store, meta)
     failures: dict[int, int] = {}
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
+        async def retention():
+            while True:
+                store.purge(time.time() - settings.retention_days * 86400)
+                await asyncio.sleep(86400)
+
+        cleaner = asyncio.create_task(retention())
         try:
             yield
         finally:
+            cleaner.cancel()
+            if own_meta:
+                await meta.close()
             if own_api:
                 await api.close()
             if own_llm:
@@ -148,6 +169,54 @@ def create_app(settings: Settings | None = None, store: Store | None = None, api
         owner_id = owner(x_telegram_init_data, authorization)
         service.resume(owner_id, chat_id)
         return service.chats(owner_id)
+
+    @app.get("/api/chats/{chat_id}/messages")
+    async def chat_messages(chat_id: int, x_telegram_init_data: str | None = Header(None),
+                    authorization: str | None = Header(None)):
+        return service.messages(owner(x_telegram_init_data, authorization), chat_id)
+
+    @app.post("/api/chats/{chat_id}/reply")
+    async def chat_reply(chat_id: int, body: Reply, x_telegram_init_data: str | None = Header(None),
+                    authorization: str | None = Header(None)):
+        owner_id = owner(x_telegram_init_data, authorization)
+        await service.owner_reply(owner_id, chat_id, body.text)
+        return service.messages(owner_id, chat_id)
+
+    @app.get("/meta/webhook")
+    async def meta_verify(request: Request):
+        q = request.query_params
+        if (settings.meta_enabled and q.get("hub.mode") == "subscribe"
+                and hmac.compare_digest(q.get("hub.verify_token", "").encode(), settings.meta_verify_token.encode())):
+            return PlainTextResponse(q.get("hub.challenge", ""))
+        raise HTTPException(403)
+
+    async def handle_meta(message):
+        try:
+            await service.handle_meta(message)
+        except Exception as exc:  # noqa: BLE001 - never let one message stop the rest
+            log.error("Meta mesajı işlenemedi: %s", type(exc).__name__)
+
+    @app.post("/meta/webhook")
+    async def meta_webhook(request: Request, background: BackgroundTasks,
+                           x_hub_signature_256: str | None = Header(None)):
+        body = await request.body()
+        secrets = [settings.meta_app_secret, settings.instagram_app_secret]
+        if not settings.meta_enabled or not valid_signature(body, x_hub_signature_256 or "", secrets):
+            raise HTTPException(403)
+        try:
+            messages = parse_webhook(json.loads(body))
+        except (ValueError, TypeError, AttributeError):
+            raise HTTPException(400) from None
+        # Answer Meta at once; the model call happens after the response.
+        for message in messages:
+            background.add_task(handle_meta, message)
+        return {"ok": True}
+
+    @app.get("/legal/{page}")
+    async def legal(page: str):
+        if page not in ("gizlilik", "kosullar", "veri-silme"):
+            raise HTTPException(404)
+        return FileResponse(WEBAPP_DIR / "legal" / f"{page}.html")
 
     @app.post("/api/playground")
     async def playground(body: Playground, x_telegram_init_data: str | None = Header(None),

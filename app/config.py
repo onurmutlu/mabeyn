@@ -25,7 +25,7 @@ class Settings:
     webapp_url: str
     support_text: str = ""
     terms_text: str = ""
-    product_name: str = "Vekil"
+    product_name: str = "Mabeyn"
     bot_username: str = ""
     # AI
     llm_provider: str = "anthropic"          # anthropic | openai | echo (development only)
@@ -44,6 +44,18 @@ class Settings:
     admin_ids: frozenset[int] = frozenset()
     db_path: str = "data/vekil.sqlite3"
     init_data_max_age: int = 86400
+    # Meta channels (WhatsApp / Instagram); disabled while META_APP_SECRET is empty
+    meta_app_id: str = ""
+    meta_app_secret: str = ""
+    instagram_app_secret: str = ""
+    meta_verify_token: str = ""
+    meta_api_version: str = "v26.0"
+    channel_key: str = ""                    # encrypts channel access tokens at rest
+    retention_days: int = 90                 # message history is deleted after this
+
+    @property
+    def meta_enabled(self) -> bool:
+        return bool(self.meta_app_secret)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -57,7 +69,7 @@ class Settings:
             webapp_url=os.environ["WEBAPP_URL"].rstrip("/"),
             support_text=env("SUPPORT_TEXT", ""),
             terms_text=env("TERMS_TEXT", ""),
-            product_name=env("PRODUCT_NAME", "Vekil"),
+            product_name=env("PRODUCT_NAME", "Mabeyn"),
             bot_username=env("BOT_USERNAME", "").lstrip("@"),
             llm_provider=env("LLM_PROVIDER", "anthropic").lower(),
             llm_api_key=env("LLM_API_KEY", ""),
@@ -72,6 +84,13 @@ class Settings:
             history_messages=int(env("HISTORY_MESSAGES", "20")),
             admin_ids=frozenset(int(x) for x in env("ADMIN_IDS", "").replace(" ", "").split(",") if x),
             db_path=env("DB_PATH", "data/vekil.sqlite3"),
+            meta_app_id=env("META_APP_ID", ""),
+            meta_app_secret=env("META_APP_SECRET", ""),
+            instagram_app_secret=env("INSTAGRAM_APP_SECRET", ""),
+            meta_verify_token=env("META_VERIFY_TOKEN", ""),
+            meta_api_version=env("META_API_VERSION", "v26.0"),
+            channel_key=env("CHANNEL_KEY", ""),
+            retention_days=int(env("RETENTION_DAYS", "90")),
         )
         settings.check()
         return settings
@@ -89,3 +108,7 @@ class Settings:
             raise ConfigError("Satış açıkken SUPPORT_TEXT ve TERMS_TEXT zorunlu (/paysupport ve /terms)")
         if self.plan_stars < 1 or self.plan_replies < 1 or self.trial_replies < 0:
             raise ConfigError("Plan değerleri pozitif olmalı")
+        if self.meta_enabled and (len(self.meta_verify_token) < 16 or len(self.channel_key) < 32):
+            raise ConfigError("Meta kanalları için META_VERIFY_TOKEN (16+) ve CHANNEL_KEY (32+) gerekli")
+        if self.retention_days < 1:
+            raise ConfigError("RETENTION_DAYS en az 1 olmalı")

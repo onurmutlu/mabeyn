@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>Vekil</title>
+  <title>Mabeyn</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -12,7 +12,7 @@
   <header class="top">
     <div class="title-row">
       <div>
-        <h1 id="product">Vekil</h1>
+        <h1 id="product">Mabeyn</h1>
         <p class="muted small" id="status-line">Yükleniyor…</p>
       </div>
       <label class="switch" title="Asistanı aç/kapat">
@@ -39,6 +39,11 @@
           <li><b>Mesajlara cevap ver</b> iznini aç ve asistanın hangi sohbetlerde çalışacağını seç.</li>
         </ol>
         <p class="muted small" id="connect-state"></p>
+      </article>
+
+      <article class="card" id="channels-card" hidden>
+        <h2>Bağlı kanallar</h2>
+        <ul class="ticks" id="channel-list"></ul>
       </article>
 
       <form id="profile" class="card form" autocomplete="off">
@@ -103,10 +108,10 @@
 
     <section id="login" class="card login" hidden>
       <h2>Panele giriş</h2>
-      <p class="muted">Vekil, Telegram hesabınla çalışır. Şifre yok: Telegram ile giriş yap, işletme bilgilerini gir, asistanı aç.</p>
+      <p class="muted">Panele Telegram hesabınla girilir. Şifre yok: Telegram ile giriş yap, işletme bilgilerini gir, asistanı aç.</p>
       <div id="login-widget" class="login-widget"></div>
       <p class="muted small" id="login-note"></p>
-      <a class="link small" href="/">← Vekil nedir?</a>
+      <a class="link small" href="/">← Mabeyn nedir?</a>
     </section>
   </main>
 

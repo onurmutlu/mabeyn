@@ -11,7 +11,10 @@ def login_fields(user_id=OWNER, auth_date=None, token=TOKEN):
 
 
 def test_site_and_panel_are_served(client):
-    assert "Vekil" in client.get("/").text
+    assert "Mabeyn" in client.get("/").text
+    for page in ("gizlilik", "kosullar", "veri-silme"):
+        assert client.get(f"/legal/{page}").status_code == 200
+    assert client.get("/legal/yok").status_code == 404
     assert client.get("/app").status_code == 200 and client.get("/panel").status_code == 200
 
 

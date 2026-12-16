@@ -3,16 +3,22 @@
     python -m app.cli setup     # webhook + menu button + commands
     python -m app.cli poll      # local development without a public webhook
     python -m app.cli issues    # payments that need the operator
+    python -m app.cli channel-add --owner <telegram_id> --kind whatsapp --id <phone_number_id>
+    python -m app.cli channel-list | channel-remove --channel <id>
+    python -m app.cli erase --contact <wa_id|igsid>   # data-deletion request
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import logging
+import os
 from datetime import datetime
 
 from .config import Settings
 from .llm import make_llm
+from .meta import KINDS, seal
 from .service import Vekil, process_update
 from .store import Store
 from .telegram import BotAPI
@@ -78,8 +84,15 @@ def issues(settings: Settings) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("setup", "poll", "issues"):
+    for name in ("setup", "poll", "issues", "channel-list"):
         sub.add_parser(name)
+    add = sub.add_parser("channel-add")
+    add.add_argument("--owner", type=int, required=True)
+    add.add_argument("--kind", choices=KINDS, required=True)
+    add.add_argument("--id", required=True, dest="external_id")
+    add.add_argument("--label", default="")
+    sub.add_parser("channel-remove").add_argument("--channel", type=int, required=True)
+    sub.add_parser("erase").add_argument("--contact", required=True)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     settings = Settings.from_env()
@@ -87,8 +100,34 @@ def main() -> None:
         asyncio.run(setup(settings))
     elif args.cmd == "poll":
         asyncio.run(poll(settings))
-    else:
+    elif args.cmd == "issues":
         issues(settings)
+    else:
+        channels(settings, args)
+
+
+def channels(settings: Settings, args) -> None:
+    store = Store(settings.db_path)
+    if args.cmd == "channel-add":
+        if not settings.meta_enabled:
+            raise SystemExit("Önce META_APP_SECRET, META_VERIFY_TOKEN ve CHANNEL_KEY ayarla.")
+        # Never taken as an argument: it would end up in shell history.
+        token = os.getenv("CHANNEL_TOKEN") or getpass.getpass("Erişim anahtarı (token): ")
+        if not token.strip():
+            raise SystemExit("Anahtar boş olamaz.")
+        cid = store.add_channel(args.owner, args.kind, args.external_id,
+                                seal(token.strip(), settings.channel_key), args.label)
+        print(f"Kanal #{cid} bağlandı. Webhook adresi: {settings.webapp_url}/meta/webhook")
+    elif args.cmd == "channel-list":
+        for c in store.channels():
+            print(f"#{c['id']}  {c['kind']:<10} {c['external_id']}  owner={c['owner_id']}  {c['label']}")
+    elif args.cmd == "channel-remove":
+        print("Kaldırıldı." if store.remove_channel(args.channel) else "Böyle bir kanal yok.")
+    else:
+        found = store.find_contacts(args.contact)
+        for chat_id in found:
+            store.erase_contact(chat_id)
+        print(f"{len(found)} sohbet silindi.")
 
 
 if __name__ == "__main__":

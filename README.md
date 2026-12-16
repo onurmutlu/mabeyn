@@ -1,12 +1,10 @@
-# Vekil: Telegram Business AI asistanı
+# Mabeyn (eski adıyla Vekil)
 
-İşletmenin **kendi Telegram hesabına** bağlanıp müşterilere işletme adına, işletmenin verdiği bilgilerle cevap veren
-AI asistan. Web'den satılan bir SaaS: `/` satış sitesi, `/app` panel. Panel hem tarayıcıda (Telegram ile giriş)
-hem Telegram içinde Mini App olarak açılır. Abonelik Telegram Stars ile.
+İşletmenin müşteri mesajlarına, işletmenin verdiği bilgilerle cevap veren AI asistan.
+Kanallar: **Telegram Business**, **WhatsApp** ve **Instagram DM** ([kurulum](docs/META_KURULUM.md)).
+Bilmediğinde sahibine devreder; WhatsApp/Instagram sohbetleri panelden cevaplanır.
 
-> Bir [SiyahKare](https://siyahkare.com) ürünü · Durum: geliştiriliyor · [Site](https://vekil.siyahkare.com) · [Ürün sayfası](https://siyahkare.com/#/products/vekil)
-
-*English summary at the end.*
+> Aşağıdaki bölümler Telegram kurulumunu anlatır.
 
 ## Nasıl çalışır
 
@@ -94,7 +92,7 @@ pip install -r requirements-dev.txt && pytest
 
 ## English summary
 
-Vekil connects to a Telegram Business account (Bot API business connections) and answers customers **as the
+Mabeyn connects to a Telegram Business account (Bot API business connections) and answers customers **as the
 owner**, strictly from the owner's knowledge base. It hands off to the human on complaints, human requests,
 negotiations, refunds or anything unknown. It pauses in a chat when the owner types, never answers twice,
 and never sends raw model output. Owners configure everything in a Mini App dashboard (profile, playground,

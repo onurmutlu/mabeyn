@@ -15,9 +15,9 @@ class Decision:
     reason: str
 
 
-def system_prompt(account) -> str:
+def system_prompt(account, channel: str = "Telegram") -> str:
     name = account["business_name"] or account["owner_name"] or "işletme"
-    return f"""Sen "{name}" adlı işletmenin Telegram mesaj asistanısın. Müşterilere, işletme sahibinin hesabından ve onun adına özel mesajla cevap veriyorsun.
+    return f"""Sen "{name}" adlı işletmenin {channel} mesaj asistanısın. Müşterilere, işletmenin hesabından ve onun adına özel mesajla cevap veriyorsun.
 
 İŞLETME HAKKINDA:
 {account["about"] or "(belirtilmedi)"}

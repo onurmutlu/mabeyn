@@ -67,6 +67,10 @@ input:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--btn) 5
 .bubble.assistant { justify-self: start; background: var(--bg2); border-bottom-left-radius: 4px; }
 .bubble.system { justify-self: center; background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--text); font-size: 13px; }
 .composer { display: flex; gap: 8px; }
+.chat details summary { cursor: pointer; color: var(--link); padding: 4px 0; }
+.chat .thread { max-height: 320px; overflow-y: auto; margin: 8px 0; }
+.chat .bubble.customer { justify-self: start; background: var(--bg2); color: var(--text); }
+.chat .bubble.assistant { justify-self: end; background: color-mix(in srgb, var(--btn) 16%, transparent); }
 .composer input { flex: 1; }
 
 /* chats */

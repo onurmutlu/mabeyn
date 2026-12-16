@@ -56,6 +56,23 @@ CREATE TABLE IF NOT EXISTS payments(
     charge TEXT PRIMARY KEY, owner_id INTEGER NOT NULL, stars INTEGER NOT NULL,
     expires REAL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS refunds(charge TEXT PRIMARY KEY, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS channels(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('whatsapp','instagram')),
+    external_id TEXT NOT NULL,              -- phone_number_id or Instagram user id
+    token TEXT NOT NULL,                    -- encrypted access token
+    label TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL,
+    UNIQUE(kind, external_id));
+-- Customers on Meta channels. Their chat_id is -id, so it never collides with Telegram ids.
+CREATE TABLE IF NOT EXISTS contacts(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id INTEGER NOT NULL,
+    external_id TEXT NOT NULL,
+    last_inbound REAL NOT NULL DEFAULT 0,
+    UNIQUE(channel_id, external_id));
+CREATE TABLE IF NOT EXISTS seen_external(channel_id INTEGER, mid TEXT, created REAL, PRIMARY KEY(channel_id, mid));
 CREATE TABLE IF NOT EXISTS payment_issues(
     charge TEXT PRIMARY KEY, owner_id INTEGER, stars INTEGER, payload TEXT, reason TEXT, created REAL);
 """
@@ -197,6 +214,79 @@ class Store:
     def set_quota_notice(self, owner_id: int, when: float) -> None:
         with self.db:
             self.db.execute("UPDATE accounts SET quota_notice=? WHERE owner_id=?", (when, owner_id))
+
+    # Meta channels --------------------------------------------------------------
+    def add_channel(self, owner_id: int, kind: str, external_id: str, token: str, label: str = "") -> int:
+        self.ensure_account(owner_id)
+        existing = self.channel_by_external(kind, external_id)
+        if existing and existing["owner_id"] != owner_id:
+            raise ValueError("Bu kanal başka bir hesaba bağlı; önce kaldır.")
+        with self.db:
+            self.db.execute(
+                "INSERT INTO channels(owner_id,kind,external_id,token,label,created) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(kind,external_id) DO UPDATE SET token=excluded.token, label=excluded.label",
+                (owner_id, kind, external_id, token, label[:64], time.time()))
+        return self.channel_by_external(kind, external_id)["id"]
+
+    def channel_by_external(self, kind: str, external_id: str):
+        return self.db.execute("SELECT * FROM channels WHERE kind=? AND external_id=?",
+                               (kind, external_id)).fetchone()
+
+    def channels(self, owner_id: int | None = None):
+        if owner_id is None:
+            return self.db.execute("SELECT * FROM channels ORDER BY id").fetchall()
+        return self.db.execute("SELECT * FROM channels WHERE owner_id=? ORDER BY id", (owner_id,)).fetchall()
+
+    def remove_channel(self, channel_id: int) -> bool:
+        with self.db:
+            return self.db.execute("DELETE FROM channels WHERE id=?", (channel_id,)).rowcount == 1
+
+    def contact_chat_id(self, channel_id: int, external_id: str) -> int:
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO contacts(channel_id,external_id) VALUES(?,?)",
+                            (channel_id, external_id))
+        return -self.db.execute("SELECT id FROM contacts WHERE channel_id=? AND external_id=?",
+                                (channel_id, external_id)).fetchone()[0]
+
+    def contact(self, chat_id: int):
+        """The contact joined with its channel, or None (Telegram chat or removed channel)."""
+        return self.db.execute(
+            "SELECT c.id, c.external_id AS contact_id, c.last_inbound, h.id AS channel_id, h.owner_id, h.kind, "
+            "h.external_id AS account_id, h.token FROM contacts c JOIN channels h ON h.id=c.channel_id "
+            "WHERE c.id=?", (-chat_id,)).fetchone()
+
+    def set_last_inbound(self, chat_id: int, when: float) -> None:
+        with self.db:
+            self.db.execute("UPDATE contacts SET last_inbound=MAX(last_inbound,?) WHERE id=?", (when, -chat_id))
+
+    def first_external(self, channel_id: int, mid: str) -> bool:
+        with self.db:
+            cur = self.db.execute("INSERT OR IGNORE INTO seen_external VALUES(?,?,?)", (channel_id, mid, time.time()))
+        return cur.rowcount == 1
+
+    def last_role_at(self, owner_id: int, chat_id: int, role: str) -> float:
+        return self.db.execute("SELECT MAX(created) FROM messages WHERE owner_id=? AND chat_id=? AND role=?",
+                               (owner_id, chat_id, role)).fetchone()[0] or 0
+
+    # retention ------------------------------------------------------------------
+    def purge(self, older_than: float) -> int:
+        with self.db:
+            count = self.db.execute("DELETE FROM messages WHERE created<?", (older_than,)).rowcount
+            self.db.execute("UPDATE chats SET last_text='', handoff_reason='' WHERE last_at<?", (older_than,))
+            self.db.execute("DELETE FROM replies WHERE created<?", (older_than,))
+            self.db.execute("DELETE FROM seen_external WHERE created<?", (older_than,))
+            self.db.execute("DELETE FROM playground WHERE created<?", (older_than,))
+        return count
+
+    def erase_contact(self, chat_id: int) -> None:
+        """Data-deletion request: everything stored about one Meta customer."""
+        with self.db:
+            for table in ("messages", "chats", "replies", "seen"):
+                self.db.execute(f"DELETE FROM {table} WHERE chat_id=?", (chat_id,))
+            self.db.execute("DELETE FROM contacts WHERE id=?", (-chat_id,))
+
+    def find_contacts(self, external_id: str) -> list[int]:
+        return [-r[0] for r in self.db.execute("SELECT id FROM contacts WHERE external_id=?", (external_id,))]
 
     # billing --------------------------------------------------------------------
     def plan_until(self, owner_id: int) -> float:

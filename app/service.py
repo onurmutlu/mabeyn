@@ -1,6 +1,7 @@
-"""Vekil core: Telegram Business updates, AI replies, hand-off, quotas and Stars billing."""
+"""Mabeyn core: Telegram Business updates, AI replies, hand-off, quotas and Stars billing."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -8,12 +9,16 @@ from typing import Awaitable, Callable
 
 from .assistant import Decision, conversation, parse, system_prompt
 from .config import SUBSCRIPTION_PERIOD, Settings
+from .meta import INSTAGRAM, WINDOW, Inbound, MetaError, unseal
 from .store import Store
 
 log = logging.getLogger("vekil")
 Api = Callable[..., Awaitable]
 LLM = Callable[[str, list], Awaitable[str]]
 MAX_UPDATE_FAILURES = 3
+CHANNEL_NAMES = {"whatsapp": "WhatsApp", "instagram": "Instagram"}
+# Meta requires people to be told they are talking to an automated service.
+DISCLOSURE = "🤖 Yapay zeka asistanı yanıtlıyor.\n\n"
 
 
 class ServiceError(Exception):
@@ -29,12 +34,16 @@ def _name(user: dict) -> str:
 
 
 class Vekil:
-    def __init__(self, api: Api, llm: LLM, settings: Settings, store: Store):
+    def __init__(self, api: Api, llm: LLM, settings: Settings, store: Store, meta=None):
         self.api, self.llm, self.settings, self.store = api, llm, settings, store
+        self.meta = meta
+        self._locks: dict[int, asyncio.Lock] = {}
 
     # ------------------------------------------------------------------ quota
     def allowance(self, account, now: float | None = None) -> dict:
         now = time.time() if now is None else now
+        if account["owner_id"] in self.settings.admin_ids:  # our own business: no quota
+            return {"plan": "internal", "plan_until": None, "left": 1_000_000, "limit": 1_000_000}
         plan_until = self.store.plan_until(account["owner_id"])
         if plan_until > now:
             left = self.settings.plan_replies - account["period_used"]
@@ -63,15 +72,15 @@ class Vekil:
         before = self.store.account(user["id"])
         self.store.set_connection(user["id"], _name(user), conn["id"], conn["user_chat_id"], enabled, can_reply)
         if not enabled:
-            await self._notify(conn["user_chat_id"], "Vekil bağlantısı kapatıldı. Asistan artık mesajlarına cevap vermiyor.")
+            await self._notify(conn["user_chat_id"], "Mabeyn bağlantısı kapatıldı. Asistan artık mesajlarına cevap vermiyor.")
             return
         if not can_reply:
-            text = ("Vekil bağlandı ama mesajlara cevap verme izni kapalı. Telegram > Ayarlar > Telegram Business > "
+            text = ("Mabeyn bağlandı ama mesajlara cevap verme izni kapalı. Telegram > Ayarlar > Telegram Business > "
                     "Sohbet botları bölümünden 'Mesajlara cevap ver' iznini aç.")
         elif before and before["connected"]:
             return  # settings changed, still fine
         else:
-            text = ("✅ Vekil hesabına bağlandı. Şimdi panelden işletme bilgilerini ve fiyatlarını gir, "
+            text = ("✅ Mabeyn hesabına bağlandı. Şimdi panelden işletme bilgilerini ve fiyatlarını gir, "
                     "deneme alanında test et ve asistanı aç. Sen açana kadar hiçbir müşteriye cevap vermez.")
         await self._notify(conn["user_chat_id"], text, dashboard=True)
 
@@ -139,9 +148,113 @@ class Vekil:
                                f"Son mesaj: {text[:300]}\n\nAsistan bu sohbette sen panelden devam ettirene kadar susacak.",
                                dashboard=True)
 
-    async def decide(self, account, history: list[dict]) -> Decision:
+    # ------------------------------------------------------------------ WhatsApp / Instagram
+    async def handle_meta(self, message: Inbound) -> None:
+        channel = self.store.channel_by_external(message.kind, message.account_id)
+        if not channel or not self.meta:
+            log.warning("Bilinmeyen %s kanalı; mesaj yok sayıldı", message.kind)
+            return
+        # One conversation is processed at a time, so replies stay in order.
+        chat_id = self.store.contact_chat_id(channel["id"], message.contact_id)
+        async with self._locks.setdefault(chat_id, asyncio.Lock()):
+            await self._meta_message(channel, chat_id, message)
+
+    async def _meta_message(self, channel, chat_id: int, message: Inbound) -> None:
+        owner_id = channel["owner_id"]
+        account = self.store.account(owner_id)
+        if not self.store.first_external(channel["id"], message.message_id):
+            return
+        if message.echo:
+            # Our own sends carry our app id; anything else was typed by the business in the app.
+            if message.app_id and message.app_id == self.settings.meta_app_id:
+                return
+            if message.text:
+                self.store.add_message(owner_id, chat_id, "owner", message.text)
+            self.store.pause_chat(owner_id, chat_id, time.time() + account["pause_minutes"] * 60)
+            return
+
+        sent_at = message.timestamp or time.time()
+        self.store.set_last_inbound(chat_id, sent_at)
+        label = message.name or f"{CHANNEL_NAMES[message.kind]} müşterisi"
+        handle = message.contact_id if message.kind != INSTAGRAM else ""
+        self.store.touch_chat(owner_id, chat_id, label, handle, message.text or "(medya)")
+        state = self.store.chat(owner_id, chat_id)
+        if message.text:
+            self.store.add_message(owner_id, chat_id, "customer", message.text)
+        if not account["active"] or state["status"] == "handoff" or state["paused_until"] > time.time():
+            return
+        if time.time() - sent_at > self.settings.max_message_age:
+            return
+        if not message.text:
+            await self._hand_off(account, chat_id, "Metin olmayan bir mesaj gönderdi", label, "(medya)")
+            return
+        if self.store.replies_last_hour(owner_id, chat_id) >= self.settings.max_replies_per_chat_hour:
+            log.warning("Saatlik yanıt sınırı: owner=%s chat=%s", owner_id, chat_id)
+            return
+        quota = self.allowance(account)
+        if quota["left"] <= 0:
+            await self._quota_notice(account)
+            return
+
+        decision = await self.decide(account, self.store.history(owner_id, chat_id, self.settings.history_messages),
+                                     CHANNEL_NAMES[message.kind])
+        if decision.reply:
+            text = decision.reply
+            previous = self.store.last_role_at(owner_id, chat_id, "assistant")
+            if time.time() - previous > WINDOW or self.store.last_role_at(owner_id, chat_id, "owner") > previous:
+                text = DISCLOSURE + text
+            try:
+                await self._meta_send(chat_id, text)
+            except MetaError as exc:
+                log.error("Gönderilemedi: %s", exc)
+                await self._hand_off(account, chat_id, "Cevap gönderilemedi, kanal ayarını kontrol et",
+                                     label, message.text)
+                return
+            self.store.add_message(owner_id, chat_id, "assistant", decision.reply)
+            self.store.count_reply(owner_id, chat_id, paid=quota["plan"] == "paid")
+        if decision.handoff:
+            await self._hand_off(account, chat_id, decision.reason, label, message.text)
+
+    async def _meta_send(self, chat_id: int, text: str) -> None:
+        contact = self.store.contact(chat_id)
+        if not contact or not self.meta:
+            raise MetaError("kanal bağlı değil")
+        mid = await self.meta.send_text(contact["kind"], contact["account_id"],
+                                        unseal(contact["token"], self.settings.channel_key),
+                                        contact["contact_id"], text)
+        if mid:  # so that an echo of it is not mistaken for the owner typing
+            self.store.first_external(contact["channel_id"], mid)
+
+    async def _hand_off(self, account, chat_id: int, reason: str, who: str, last: str) -> None:
+        self.store.set_chat_status(account["owner_id"], chat_id, "handoff", reason)
+        await self._notify(account["user_chat_id"] or account["owner_id"],
+                           f"🙋 {who} seni bekliyor.\nNeden: {reason or 'belirtilmedi'}\n"
+                           f"Son mesaj: {last[:300]}\n\nPanelden cevap yazabilirsin.", dashboard=True)
+
+    async def owner_reply(self, owner_id: int, chat_id: int, text: str) -> None:
+        """The owner answers a WhatsApp/Instagram customer from the dashboard."""
+        contact = self.store.contact(chat_id) if chat_id < 0 else None
+        if not contact or contact["owner_id"] != owner_id:
+            raise ServiceError("Sohbet bulunamadı.", 404)
+        if time.time() - contact["last_inbound"] > WINDOW:
+            raise ServiceError("Müşterinin son mesajının üzerinden 24 saat geçmiş; platform serbest mesaja izin vermiyor.", 409)
         try:
-            raw = await self.llm(system_prompt(account), conversation(history))
+            await self._meta_send(chat_id, text)
+        except MetaError as exc:
+            log.error("Panelden gönderilemedi: %s", exc)
+            raise ServiceError("Mesaj gönderilemedi. Kanal ayarını kontrol et.", 502) from None
+        account = self.store.account(owner_id)
+        self.store.add_message(owner_id, chat_id, "owner", text)
+        self.store.pause_chat(owner_id, chat_id, time.time() + account["pause_minutes"] * 60)
+
+    def messages(self, owner_id: int, chat_id: int) -> list[dict]:
+        if not self.store.chat(owner_id, chat_id):
+            raise ServiceError("Sohbet bulunamadı.", 404)
+        return self.store.history(owner_id, chat_id, 50)
+
+    async def decide(self, account, history: list[dict], channel: str = "Telegram") -> Decision:
+        try:
+            raw = await self.llm(system_prompt(account, channel), conversation(history))
         except Exception as exc:  # noqa: BLE001
             log.error("Model hatası: %s", type(exc).__name__)
             return Decision("", True, "Asistan şu an cevap üretemedi; müşteri cevap bekliyor")
@@ -211,6 +324,8 @@ class Vekil:
                      "sales_enabled": self.settings.sales_enabled},
             "support": self.settings.support_text, "terms": self.settings.terms_text,
             "bot_username": self.settings.bot_username, "product_name": self.settings.product_name,
+            "channels": [{"kind": c["kind"], "label": c["label"] or c["external_id"]}
+                         for c in self.store.channels(owner_id)],
         }
 
     def set_active(self, owner_id: int, active: bool) -> None:
@@ -221,7 +336,11 @@ class Vekil:
 
     def chats(self, owner_id: int) -> list[dict]:
         now = time.time()
-        return [{"chat_id": c["chat_id"], "name": c["customer_name"], "username": c["username"],
+        def channel(chat_id: int) -> str:
+            contact = self.store.contact(chat_id) if chat_id < 0 else None
+            return contact["kind"] if contact else "telegram"
+
+        return [{"chat_id": c["chat_id"], "channel": channel(c["chat_id"]), "name": c["customer_name"], "username": c["username"],
                  "status": c["status"], "reason": c["handoff_reason"], "last_text": c["last_text"],
                  "last_at": c["last_at"], "paused": c["paused_until"] > now} for c in self.store.chats(owner_id)]
 

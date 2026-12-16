@@ -8,6 +8,9 @@ import json
 
 import httpx
 
+# Thinking tokens count toward this cap on current models, so it is far above the length of an answer.
+MAX_TOKENS = 8000
+
 
 class LLMError(Exception):
     pass
@@ -16,21 +19,24 @@ class LLMError(Exception):
 class AnthropicLLM:
     def __init__(self, api_key: str, model: str, client: httpx.AsyncClient | None = None):
         self.api_key, self.model = api_key, model
-        self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(45.0))
+        self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(90.0))
 
     async def __call__(self, system: str, messages: list[dict]) -> str:
         try:
             response = await self.client.post(
                 "https://api.anthropic.com/v1/messages",
                 headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01"},
-                json={"model": self.model, "max_tokens": 600, "system": system, "messages": messages},
+                json={"model": self.model, "max_tokens": MAX_TOKENS, "system": system, "messages": messages},
             )
         except httpx.HTTPError as exc:
             raise LLMError(type(exc).__name__) from None
         if response.status_code != 200:
             raise LLMError(f"anthropic {response.status_code}")
         data = response.json()
-        return "".join(part.get("text", "") for part in data.get("content", []) if part.get("type") == "text")
+        text = "".join(part.get("text", "") for part in data.get("content", []) if part.get("type") == "text")
+        if not text.strip():
+            raise LLMError(f"boş cevap ({data.get('stop_reason')})")
+        return text
 
     async def close(self):
         await self.client.aclose()

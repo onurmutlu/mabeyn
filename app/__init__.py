@@ -1,1 +1,1 @@
-"""Vekil: Telegram Business AI assistant."""
+"""Mabeyn: Telegram Business AI assistant."""
