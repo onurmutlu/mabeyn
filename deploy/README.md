@@ -3,7 +3,7 @@
 ## Kendi Mac'inde (cloudflared ile, iki uygulama birden)
 
 ```bash
-git clone https://github.com/onurmutlu/vekil ~/siyahkare-apps/vekil && bash ~/siyahkare-apps/vekil/deploy/mac.sh
+git clone https://github.com/onurmutlu/mabeyn ~/siyahkare-apps/vekil && bash ~/siyahkare-apps/vekil/deploy/mac.sh
 ```
 
 `mac.sh` Vekil'i (isteğe bağlı), Stars'ı, Hub'ı (isteğe bağlı, magaza.siyahkare.com) ve kurumsal site taslağını (SiyahKare/SK2026 → site.siyahkare.com) `~/siyahkare-apps` altına kurar, tek bir Cloudflare tunnel'ı
@@ -27,7 +27,7 @@ Sonra: `/mybots` → bot → **Bot Settings → Business Mode → Turn on** ve *
 
 ## 3. Sunucuda
 ```bash
-git clone https://github.com/onurmutlu/vekil && cd vekil
+git clone https://github.com/onurmutlu/mabeyn && cd mabeyn
 bash deploy/install.sh
 ```
 Kurulum bot token'ını, tunnel token'ını ve admin ID'ni sorar; webhook gizli değerini kendisi üretir.

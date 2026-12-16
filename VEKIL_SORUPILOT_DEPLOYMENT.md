@@ -58,7 +58,7 @@ railway link
 ```bash
 # Render.com
 # Create Web Service
-# Connect github.com/onurmutlu/vekil (sorupilot branch)
+# Connect github.com/onurmutlu/mabeyn (sorupilot branch)
 # Deploy
 ```
 
@@ -71,8 +71,8 @@ ssh root@vps_ip
 curl -fsSL https://get.docker.com | sh
 
 # Clone repo
-git clone https://github.com/onurmutlu/vekil.git
-cd vekil
+git clone https://github.com/onurmutlu/mabeyn.git
+cd mabeyn
 git checkout sorupilot
 
 # .env setup

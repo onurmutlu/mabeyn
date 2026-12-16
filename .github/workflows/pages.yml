@@ -24,7 +24,7 @@ jobs:
         working-directory: frontend
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
-      - name: Add SoruPilot landing (/vekil/sorupilot/)
+      - name: Add SoruPilot landing (/mabeyn/sorupilot/)
         run: |
           mkdir -p frontend/dist/sorupilot
           cp webapp/landing.html frontend/dist/sorupilot/index.html

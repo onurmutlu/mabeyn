@@ -76,7 +76,7 @@ fetch() { # repo dir
   fi
 }
 say "Kod indiriliyor ($BASE)"
-fetch vekil vekil
+fetch mabeyn vekil
 fetch stars stars
 if [ -d "$BASE/site/.git" ]; then
   git -C "$BASE/site" pull --ff-only -q && ok "site güncellendi"

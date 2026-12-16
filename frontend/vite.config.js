@@ -1,2 +1,2 @@
 import { defineConfig } from 'vite';
-export default defineConfig({base:'/vekil/'});
+export default defineConfig({base:'/mabeyn/'});

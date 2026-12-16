@@ -8,7 +8,7 @@
 3. Click "Import Project"
 
 ### Step 2: Connect GitHub Repository
-1. Select: **github.com/onurmutlu/vekil**
+1. Select: **github.com/onurmutlu/mabeyn**
 2. Branch: **sorupilot**
 3. Framework: **Other** (or leave blank)
 4. Root Directory: **./webapp** (for frontend)

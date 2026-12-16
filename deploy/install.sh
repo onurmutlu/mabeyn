@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Vekil kurulumu: Docker + Cloudflare Tunnel ile https://vekil.siyahkare.com
 # Kullanım (Ubuntu/Debian VPS ya da Docker kurulu Mac):
-#   git clone https://github.com/onurmutlu/vekil && cd vekil && bash deploy/install.sh
+#   git clone https://github.com/onurmutlu/mabeyn && cd mabeyn && bash deploy/install.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

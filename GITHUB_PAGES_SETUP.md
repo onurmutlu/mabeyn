@@ -6,14 +6,14 @@
 
 ```bash
 # BARON'ın makinesinde:
-cd vekil
+cd mabeyn
 git checkout sorupilot
 git push -u origin sorupilot
 ```
 
 ### 2️⃣ Enable GitHub Pages
 
-1. GitHub: github.com/onurmutlu/vekil
+1. GitHub: github.com/onurmutlu/mabeyn
 2. Settings → Pages
 3. Source: Deploy from branch
 4. Branch: sorupilot
