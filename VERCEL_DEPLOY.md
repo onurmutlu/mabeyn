@@ -20,13 +20,13 @@
 
 ### Step 4: Add Custom Domain
 1. Project Settings → Domains
-2. Add Domain: **vekil.siyahkare.com**
+2. Add Domain: **mabeyn-app.siyahkare.com**
 3. Copy CNAME value from Vercel
 4. Go to Cloudflare and add CNAME record
 
 ### Step 5: Wait for DNS
 - DNS propagation: 5-10 minutes
-- Check: https://vekil.siyahkare.com (should work)
+- Check: https://mabeyn-app.siyahkare.com (should work)
 
 ---
 
@@ -49,8 +49,8 @@
 
 | Component | URL |
 |-----------|-----|
-| **Landing Page** | vekil.siyahkare.com (Vercel) |
-| **Seller Panel** | vekil.siyahkare.com/app (Vercel) |
+| **Landing Page** | mabeyn-app.siyahkare.com (Vercel) |
+| **Seller Panel** | mabeyn-app.siyahkare.com/app (Vercel) |
 | **API Backend** | railway-url.railway.app |
 | **Telegram Bot** | @SoruPilotBot |
 
@@ -63,7 +63,7 @@
 - [ ] Deploy successful
 - [ ] Custom domain added
 - [ ] DNS resolves (wait 5-10 min)
-- [ ] Landing page loads: vekil.siyahkare.com
+- [ ] Landing page loads: mabeyn-app.siyahkare.com
 - [ ] API endpoint configured
 - [ ] Railway backend running
 - [ ] Telegram webhook set up

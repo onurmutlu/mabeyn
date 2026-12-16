@@ -23,13 +23,13 @@ git push -u origin sorupilot
 ### 3️⃣ Configure Custom Domain
 
 1. Settings → Pages → Custom domain
-2. Enter: vekil.siyahkare.com
+2. Enter: mabeyn.siyahkare.com
 3. Save
 
 ### 4️⃣ Cloudflare DNS Setup
 
 ```dns
-vekil.siyahkare.com  CNAME  onurmutlu.github.io
+mabeyn.siyahkare.com  CNAME  onurmutlu.github.io
 ```
 
 Wait 5-10 min for DNS propagation.
@@ -45,7 +45,7 @@ Check: Settings → Pages → Enforce HTTPS
 
 ```
 GitHub Pages (Web Panel)
-  ├─ HTML/CSS/JS (vekil.siyahkare.com)
+  ├─ HTML/CSS/JS (mabeyn.siyahkare.com)
   └─ API calls to → Backend (Railway/Cloud Run)
 
 Backend (Railway/Cloud Run)
@@ -78,8 +78,8 @@ const API_URL = "https://your-cloudrun-url.run.app"
 - [ ] Push succeeded: `git log --oneline -3`
 - [ ] GitHub Pages enabled
 - [ ] Custom domain set
-- [ ] DNS resolves: `nslookup vekil.siyahkare.com`
-- [ ] HTTPS works: https://vekil.siyahkare.com (green lock)
+- [ ] DNS resolves: `nslookup mabeyn.siyahkare.com`
+- [ ] HTTPS works: https://mabeyn.siyahkare.com (green lock)
 - [ ] API connected: Panel shows data from backend
 
 ---
@@ -118,7 +118,7 @@ python -m app.cli setup
 
 ## 🎯 Final URLs
 
-- **Web Panel:** https://vekil.siyahkare.com
+- **Web Panel:** https://mabeyn.siyahkare.com
 - **API Backend:** https://railway-url.railway.app
 - **Telegram Bot:** @SoruPilotBot
 

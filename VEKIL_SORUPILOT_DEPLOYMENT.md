@@ -1,7 +1,7 @@
-# SoruPilot Production Deployment: vekil.siyahkare.com
+# SoruPilot Production Deployment: mabeyn-app.siyahkare.com
 
 ## 🎯 Target
-- **Domain:** vekil.siyahkare.com
+- **Domain:** mabeyn-app.siyahkare.com
 - **Service:** SoruPilot (Telegram Bot + AI Panel)
 - **Stack:** FastAPI + Claude LLM + Telegram Bot API
 
@@ -19,7 +19,7 @@ Username: SoruPilotBot
 Bot Settings:
   → Business Mode: ON
   → Copy BOT_TOKEN
-  → Set Webhook Domain: vekil.siyahkare.com
+  → Set Webhook Domain: mabeyn-app.siyahkare.com
 ```
 
 ### 2️⃣ Anthropic API Key (1 min) - BARON YAPMALI
@@ -51,7 +51,7 @@ railway login
 railway link
 ./deploy.sh railway
 
-# → vekil.siyahkare.com'u Railway'in URL'sine CNAME yap
+# → mabeyn-app.siyahkare.com'u Railway'in URL'sine CNAME yap
 ```
 
 **Option B: Render**
@@ -81,7 +81,7 @@ cp .env.example .env
 BOT_TOKEN=<BotFather token>
 LLM_API_KEY=<Anthropic API>
 WEBHOOK_SECRET=<random>
-WEBAPP_URL=https://vekil.siyahkare.com
+WEBAPP_URL=https://mabeyn-app.siyahkare.com
 
 # Run with Docker
 docker compose up -d
@@ -89,10 +89,10 @@ docker compose up -d
 # Certbot (auto SSL)
 docker run --rm -it -v /etc/letsencrypt:/etc/letsencrypt \
   -v /var/www/certbot:/var/www/certbot \
-  certbot/certbot certonly --standalone -d vekil.siyahkare.com
+  certbot/certbot certonly --standalone -d mabeyn-app.siyahkare.com
 
 # Nginx reverse proxy (opsiyonel)
-# Forward https://vekil.siyahkare.com → localhost:8000
+# Forward https://mabeyn-app.siyahkare.com → localhost:8000
 ```
 
 ---
@@ -105,7 +105,7 @@ Create `.env` file:
 BOT_TOKEN=<BotFather token>
 BOT_USERNAME=SoruPilotBot
 WEBHOOK_SECRET=asdfa32f32f32f3
-WEBAPP_URL=https://vekil.siyahkare.com
+WEBAPP_URL=https://mabeyn-app.siyahkare.com
 
 # LLM
 LLM_PROVIDER=anthropic
@@ -122,7 +122,7 @@ PLAN_STARS=750
 PLAN_REPLIES=2000
 
 # Telegram Login Widget
-# (BotFather'da set domain: vekil.siyahkare.com)
+# (BotFather'da set domain: mabeyn-app.siyahkare.com)
 ```
 
 ---
@@ -140,7 +140,7 @@ python -m app.cli setup
 # "Merhaba" yaz → AI cevap vermeli
 
 # 3. Test panel
-# https://vekil.siyahkare.com/app
+# https://mabeyn-app.siyahkare.com/app
 # Telegram Login Widget ile gir
 
 # 4. Configure store (Panel > Settings)
@@ -155,7 +155,7 @@ python -m app.cli setup
 ## 📡 DNS Configuration (Cloudflare)
 
 ```dns
-vekil.siyahkare.com  CNAME  <deployment-url>
+mabeyn-app.siyahkare.com  CNAME  <deployment-url>
                             (Railway URL / VPS IP / Render URL)
 ```
 
@@ -165,10 +165,10 @@ Then wait 5-10 min for DNS to propagate.
 
 ## ✅ Verification Checklist
 
-- [ ] DNS resolves: `nslookup vekil.siyahkare.com`
-- [ ] SSL works: https://vekil.siyahkare.com (green lock)
+- [ ] DNS resolves: `nslookup mabeyn-app.siyahkare.com`
+- [ ] SSL works: https://mabeyn-app.siyahkare.com (green lock)
 - [ ] Bot responds: @SoruPilotBot on Telegram
-- [ ] Panel loads: vekil.siyahkare.com/app
+- [ ] Panel loads: mabeyn-app.siyahkare.com/app
 - [ ] Telegram Login works
 - [ ] Store settings save
 - [ ] AI generates responses
@@ -182,7 +182,7 @@ Then wait 5-10 min for DNS to propagate.
 |---------|----------|
 | "Bot doesn't respond" | ✓ BOT_TOKEN correct? ✓ Webhook registered? |
 | "SSL error" | ✓ Wait DNS propagation ✓ Check Cloudflare SSL |
-| "Panel login fails" | ✓ WEBAPP_URL=https://vekil.siyahkare.com ✓ Set domain in BotFather |
+| "Panel login fails" | ✓ WEBAPP_URL=https://mabeyn-app.siyahkare.com ✓ Set domain in BotFather |
 | "Database error" | ✓ Check permissions ✓ Restart Docker |
 
 ---
@@ -194,7 +194,7 @@ Then wait 5-10 min for DNS to propagate.
 docker logs -f sorupilot
 
 # Health check
-curl https://vekil.siyahkare.com/health
+curl https://mabeyn-app.siyahkare.com/health
 
 # Bot status
 curl -X POST https://api.telegram.org/bot{BOT_TOKEN}/getMe

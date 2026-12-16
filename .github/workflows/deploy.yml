@@ -39,7 +39,7 @@ jobs:
     steps:
       - name: Deploy successful
         if: needs.deploy-pages.result == 'success'
-        run: echo "✅ SoruPilot deployed to vekil.siyahkare.com"
+        run: echo "✅ SoruPilot deployed to mabeyn-app.siyahkare.com"
 
       - name: Deploy failed
         if: needs.deploy-pages.result == 'failure'

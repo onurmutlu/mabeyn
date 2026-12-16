@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Vekil kurulumu: Docker + Cloudflare Tunnel ile https://vekil.siyahkare.com
+# Vekil kurulumu: Docker + Cloudflare Tunnel ile https://mabeyn-app.siyahkare.com
 # Kullanım (Ubuntu/Debian VPS ya da Docker kurulu Mac):
 #   git clone https://github.com/onurmutlu/mabeyn && cd mabeyn && bash deploy/install.sh
 set -euo pipefail
@@ -40,7 +40,7 @@ PY
   set_kv BOT_TOKEN "$BOT_TOKEN"
   set_kv BOT_USERNAME "$BOT_USERNAME"
   set_kv WEBHOOK_SECRET "$SECRET"
-  set_kv WEBAPP_URL "https://vekil.siyahkare.com"
+  set_kv WEBAPP_URL "https://mabeyn-app.siyahkare.com"
   set_kv TUNNEL_TOKEN "$TUNNEL_TOKEN"
   set_kv ADMIN_IDS "$ADMIN_IDS"
   set_kv LLM_PROVIDER "${LLM_PROVIDER:-anthropic}"
@@ -61,8 +61,8 @@ for i in $(seq 1 30); do
 done
 
 say "Telegram'a bağlanıyor (webhook, menü butonu, komutlar)…"
-echo "Not: https://vekil.siyahkare.com adresinin açılması için Cloudflare'de tunnel'ın Public Hostname'i tanımlı olmalı."
+echo "Not: https://mabeyn-app.siyahkare.com adresinin açılması için Cloudflare'de tunnel'ın Public Hostname'i tanımlı olmalı."
 docker compose exec -T vekil python -m app.cli setup || echo "Setup başarısız. Adres açılınca tekrar çalıştır: docker compose exec vekil python -m app.cli setup"
 
-say "Bitti: https://vekil.siyahkare.com"
+say "Bitti: https://mabeyn-app.siyahkare.com"
 echo "Satış kapalı başlar. Test ettikten sonra .env içinde SALES_ENABLED=true yapıp: docker compose -f docker-compose.yml -f deploy/docker-compose.tunnel.yml up -d"

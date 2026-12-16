@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SiyahKare uygulamalarını bu Mac'te çalıştırır ve Cloudflare Tunnel ile yayınlar:
-#   https://vekil.siyahkare.com  (Vekil)
+#   https://mabeyn-app.siyahkare.com  (Vekil)
 #   https://stars.siyahkare.com  (Stars satış sitesi + demo mağaza)
 #   https://site.siyahkare.com   (kurumsal site taslağı, SiyahKare/SK2026)
 #   https://magaza.siyahkare.com (Hub: başka bot sahiplerine kiralık Stars mağazası, isteğe bağlı)
@@ -12,7 +12,7 @@ set -euo pipefail
 
 BASE="$HOME/siyahkare-apps"
 TUNNEL_NAME="siyahkare-apps"
-VEKIL_HOST="vekil.siyahkare.com"; VEKIL_PORT=8701
+VEKIL_HOST="mabeyn-app.siyahkare.com"; VEKIL_PORT=8701
 STARS_HOST="stars.siyahkare.com"; STARS_PORT=8702
 SITE_HOST="site.siyahkare.com"; SITE_PORT=8703
 HUB_HOST="magaza.siyahkare.com"; HUB_PORT=8704

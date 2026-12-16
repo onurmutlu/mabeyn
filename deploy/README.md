@@ -1,4 +1,4 @@
-# Yayına alma: https://vekil.siyahkare.com
+# Yayına alma: https://mabeyn-app.siyahkare.com
 
 ## Kendi Mac'inde (cloudflared ile, iki uygulama birden)
 
@@ -7,7 +7,7 @@ git clone https://github.com/onurmutlu/mabeyn ~/siyahkare-apps/vekil && bash ~/s
 ```
 
 `mac.sh` Vekil'i (isteğe bağlı), Stars'ı, Hub'ı (isteğe bağlı, magaza.siyahkare.com) ve kurumsal site taslağını (SiyahKare/SK2026 → site.siyahkare.com) `~/siyahkare-apps` altına kurar, tek bir Cloudflare tunnel'ı
-(`siyahkare-apps`) oluşturup `vekil.siyahkare.com` ve `stars.siyahkare.com` DNS kayıtlarını bağlar,
+(`siyahkare-apps`) oluşturup `mabeyn-app.siyahkare.com` ve `stars.siyahkare.com` DNS kayıtlarını bağlar,
 üç servisi launchd ile kalıcı hale getirir (bilgisayar açılınca kendiliğinden başlar) ve botları Telegram'a bağlar.
 Tekrar çalıştırmak güvenlidir: kodu günceller, `.env` dosyalarını korur.
 
@@ -18,12 +18,12 @@ Bir VPS'te (önerilen: Ubuntu, 1 vCPU / 1 GB yeterli) ya da Docker kurulu bir bi
 
 ## 1. Telegram botu
 @BotFather → `/newbot` → token'ı al.
-Sonra: `/mybots` → bot → **Bot Settings → Business Mode → Turn on** ve **`/setdomain` → `vekil.siyahkare.com`** (web girişi için).
+Sonra: `/mybots` → bot → **Bot Settings → Business Mode → Turn on** ve **`/setdomain` → `mabeyn-app.siyahkare.com`** (web girişi için).
 
 ## 2. Cloudflare Tunnel
 1. Cloudflare → Zero Trust → Networks → Tunnels → **Create a tunnel** → Cloudflared → ad: `vekil`.
 2. Kurulum ekranındaki token'ı kopyala (`eyJ...` ile başlayan uzun değer). Komutu çalıştırma, token yeter.
-3. **Public Hostname** ekle: Subdomain `vekil`, Domain `siyahkare.com`, Service `HTTP` → `vekil:8000`.
+3. **Public Hostname** ekle: Subdomain `mabeyn-app`, Domain `siyahkare.com`, Service `HTTP` → `vekil:8000`.
 
 ## 3. Sunucuda
 ```bash
@@ -34,7 +34,7 @@ Kurulum bot token'ını, tunnel token'ını ve admin ID'ni sorar; webhook gizli 
 Değerler sadece sunucudaki `.env` dosyasında kalır (izin: 600). Sonunda webhook ve menü butonu otomatik ayarlanır.
 
 ## 4. Kontrol
-- https://vekil.siyahkare.com/health → `{"ok":true}`
+- https://mabeyn-app.siyahkare.com/health → `{"ok":true}`
 - Telegram'da bota `/start` yaz.
 - Satış kapalı başlar. Test ettikten sonra `.env` içinde `SALES_ENABLED=true` yap ve:
   `docker compose -f docker-compose.yml -f deploy/docker-compose.tunnel.yml up -d`
