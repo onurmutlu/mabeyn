@@ -24,6 +24,7 @@
       <button class="tab active" data-tab="setup">Ayarlar</button>
       <button class="tab" data-tab="try">Dene</button>
       <button class="tab" data-tab="chats">Sohbetler <span id="handoff-count" class="count" hidden></span></button>
+      <button class="tab" data-tab="report">Rapor</button>
       <button class="tab" data-tab="plan">Plan</button>
     </nav>
   </header>
@@ -48,6 +49,9 @@
 
       <form id="profile" class="card form" autocomplete="off">
         <h2>İşletme bilgileri</h2>
+        <label>Hazır şablonla başla <span class="muted small">Boş kutuları doldurur; ___ yerlerine kendi bilgini yaz.</span>
+          <select id="template"><option value="">Sektör seç…</option></select>
+        </label>
         <label>İşletme adı
           <input name="business_name" maxlength="64" placeholder="Ayşe'nin Pastanesi" required>
         </label>
@@ -87,6 +91,19 @@
     <!-- Chats -->
     <section id="view-chats" class="view" hidden>
       <div id="chat-list" class="list" aria-live="polite"></div>
+    </section>
+
+    <!-- Report -->
+    <section id="view-report" class="view" hidden>
+      <article class="card">
+        <h2 id="report-title">Rapor</h2>
+        <ul class="ticks" id="report-numbers"></ul>
+      </article>
+      <article class="card">
+        <h2>Sana devredilen sorular</h2>
+        <p class="muted small">Cevabını bilgi bankasına eklersen asistan bir dahaki sefere kendisi cevaplayabilir.</p>
+        <div id="report-questions" class="list"></div>
+      </article>
     </section>
 
     <!-- Plan -->

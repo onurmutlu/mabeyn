@@ -73,6 +73,15 @@ CREATE TABLE IF NOT EXISTS contacts(
     last_inbound REAL NOT NULL DEFAULT 0,
     UNIQUE(channel_id, external_id));
 CREATE TABLE IF NOT EXISTS seen_external(channel_id INTEGER, mid TEXT, created REAL, PRIMARY KEY(channel_id, mid));
+-- One row per assistant answer or hand-off; feeds the report.
+CREATE TABLE IF NOT EXISTS events(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('reply','handoff')),
+    reason TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS events_owner ON events(owner_id, created);
+-- Assistant answers the owner marked as wrong.
+CREATE TABLE IF NOT EXISTS flags(message_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS payment_issues(
     charge TEXT PRIMARY KEY, owner_id INTEGER, stars INTEGER, payload TEXT, reason TEXT, created REAL);
 """
@@ -174,7 +183,8 @@ class Store:
 
     def history(self, owner_id: int, chat_id: int, limit: int):
         rows = self.db.execute(
-            "SELECT role,text FROM messages WHERE owner_id=? AND chat_id=? ORDER BY id DESC LIMIT ?",
+            "SELECT id,role,text, EXISTS(SELECT 1 FROM flags f WHERE f.message_id=messages.id) AS flagged "
+            "FROM messages WHERE owner_id=? AND chat_id=? ORDER BY id DESC LIMIT ?",
             (owner_id, chat_id, limit)).fetchall()
         return [dict(r) for r in reversed(rows)]
 
@@ -268,12 +278,53 @@ class Store:
         return self.db.execute("SELECT MAX(created) FROM messages WHERE owner_id=? AND chat_id=? AND role=?",
                                (owner_id, chat_id, role)).fetchone()[0] or 0
 
+    # report ---------------------------------------------------------------------
+    def add_event(self, owner_id: int, chat_id: int, kind: str, reason: str = "", question: str = "") -> None:
+        with self.db:
+            self.db.execute("INSERT INTO events(owner_id,chat_id,kind,reason,question,created) VALUES(?,?,?,?,?,?)",
+                            (owner_id, chat_id, kind, reason[:300], question[:300], time.time()))
+
+    def flag(self, owner_id: int, message_id: int, wrong: bool) -> bool:
+        """Only the owner's own assistant answers can be marked."""
+        row = self.db.execute("SELECT 1 FROM messages WHERE id=? AND owner_id=? AND role='assistant'",
+                              (message_id, owner_id)).fetchone()
+        if not row:
+            return False
+        with self.db:
+            if wrong:
+                self.db.execute("INSERT OR IGNORE INTO flags VALUES(?,?,?)", (message_id, owner_id, time.time()))
+            else:
+                self.db.execute("DELETE FROM flags WHERE message_id=?", (message_id,))
+        return True
+
+    def report(self, owner_id: int, since: float) -> dict:
+        def one(sql: str) -> int:
+            return self.db.execute(sql, (owner_id, since)).fetchone()[0]
+
+        chats = one("SELECT COUNT(DISTINCT chat_id) FROM events WHERE owner_id=? AND created>?")
+        # A chat needed a person if it was handed off or the owner typed in it during the period.
+        human = one("SELECT COUNT(DISTINCT e.chat_id) FROM events e WHERE e.owner_id=? AND e.created>? AND ("
+                    "e.kind='handoff' OR EXISTS(SELECT 1 FROM messages m WHERE m.owner_id=e.owner_id "
+                    "AND m.chat_id=e.chat_id AND m.role='owner' AND m.created>=e.created))")
+        questions = self.db.execute(
+            "SELECT question, reason, created FROM events WHERE owner_id=? AND created>? AND kind='handoff' "
+            "AND question<>'' ORDER BY created DESC LIMIT 20", (owner_id, since)).fetchall()
+        return {
+            "chats": chats, "without_human": chats - human,
+            "replies": one("SELECT COUNT(*) FROM events WHERE owner_id=? AND created>? AND kind='reply'"),
+            "handoffs": one("SELECT COUNT(*) FROM events WHERE owner_id=? AND created>? AND kind='handoff'"),
+            "wrong": one("SELECT COUNT(*) FROM flags WHERE owner_id=? AND created>?"),
+            "questions": [dict(r) for r in questions],
+        }
+
     # retention ------------------------------------------------------------------
     def purge(self, older_than: float) -> int:
         with self.db:
             count = self.db.execute("DELETE FROM messages WHERE created<?", (older_than,)).rowcount
             self.db.execute("UPDATE chats SET last_text='', handoff_reason='' WHERE last_at<?", (older_than,))
             self.db.execute("DELETE FROM replies WHERE created<?", (older_than,))
+            self.db.execute("DELETE FROM events WHERE created<?", (older_than,))
+            self.db.execute("DELETE FROM flags WHERE message_id NOT IN (SELECT id FROM messages)")
             self.db.execute("DELETE FROM seen_external WHERE created<?", (older_than,))
             self.db.execute("DELETE FROM playground WHERE created<?", (older_than,))
         return count
@@ -281,7 +332,9 @@ class Store:
     def erase_contact(self, chat_id: int) -> None:
         """Data-deletion request: everything stored about one Meta customer."""
         with self.db:
-            for table in ("messages", "chats", "replies", "seen"):
+            self.db.execute("DELETE FROM flags WHERE message_id IN (SELECT id FROM messages WHERE chat_id=?)",
+                            (chat_id,))
+            for table in ("messages", "chats", "replies", "seen", "events"):
                 self.db.execute(f"DELETE FROM {table} WHERE chat_id=?", (chat_id,))
             self.db.execute("DELETE FROM contacts WHERE id=?", (-chat_id,))
 

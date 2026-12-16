@@ -21,6 +21,13 @@ Bilmediğinde sahibine devreder; WhatsApp/Instagram sohbetleri panelden cevaplan
    - "Bot musun?" diye doğrudan sorulursa dürüstçe AI asistan olduğunu söyler.
 5. Deneme: hesap başına 50 ücretsiz AI yanıtı. Sonrası **Pro**: aylık Stars aboneliği (varsayılan 750 ⭐ / 2.000 yanıt).
 
+## Panelde ayrıca
+
+- **Rapor:** son 30 günde sohbet, asistan cevabı, devir ve yanlış işaretlenen cevap sayıları; devredilen sorular
+  tek tıkla bilgi bankasına taslak olarak eklenir.
+- **Sohbetler:** her kanalın konuşması okunur, yanlış cevap işaretlenir.
+- **Şablonlar:** beş sektör için başlangıç metni. Doldurulmamış `___` kalırsa asistan açılmaz.
+
 ## Güvenlik ve sağlamlık
 
 - Panel isteklerinin hepsi Telegram `initData` imzasıyla doğrulanır; her işletme sadece kendi verisini görür.
@@ -46,7 +53,7 @@ app/
   initdata.py, telegram.py, config.py
 webapp/site.html  satış sitesi (tek dosya HTML; fiyat ve limitleri /api/public'ten okur)
 webapp/index.html panel: Ayarlar · Dene · Sohbetler · Plan (tarayıcı + Mini App)
-tests/            37 test
+tests/            55 test
 ```
 
 ## Kurulum

@@ -59,9 +59,10 @@
   const alertBox = (text) => (inTelegram ? tg.showAlert(text) : window.alert(text));
 
   function show(view) {
-    for (const name of ["setup", "try", "chats", "plan"]) $(`view-${name}`).hidden = name !== view;
+    for (const name of ["setup", "try", "chats", "report", "plan"]) $(`view-${name}`).hidden = name !== view;
     document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === view));
     if (view === "chats") loadChats();
+    if (view === "report") loadReport();
   }
 
   // ------------------------------------------------------------ state rendering
@@ -202,7 +203,7 @@
     card.append(head);
     if (chat.username) card.append(el("span", "muted small", chat.channel === "whatsapp" ? `+${chat.username}` : `@${chat.username}`));
     card.append(el("p", "muted small", chat.status === "handoff" && chat.reason ? `Neden: ${chat.reason}` : chat.last_text));
-    if (chat.channel !== "telegram") card.append(conversationBox(chat));
+    card.append(conversationBox(chat));
     if (chat.status === "handoff" || chat.paused) {
       const resume = el("button", "btn ghost", "Asistan devam etsin");
       resume.addEventListener("click", async () => {
@@ -219,11 +220,43 @@
     return card;
   }
 
-  // WhatsApp/Instagram: read the conversation and answer from here.
+  // Read any conversation and mark wrong answers; WhatsApp/Instagram can also be answered from here.
   function conversationBox(chat) {
+    const meta = chat.channel !== "telegram";
+    const label = { whatsapp: "WhatsApp", instagram: "Instagram", telegram: "Telegram" }[chat.channel];
     const box = el("details");
-    box.append(el("summary", "", `${chat.channel === "whatsapp" ? "WhatsApp" : "Instagram"} · konuşmayı aç`));
+    box.append(el("summary", "", `${label} · konuşmayı aç`));
     const history = el("div", "thread");
+    box.append(history);
+    const bubble = (m) => {
+      const node = el("div", `bubble ${m.role === "customer" ? "customer" : "assistant"}`, m.text);
+      if (m.role !== "assistant") return node;
+      const mark = el("button", "link small flag");
+      mark.type = "button";
+      let wrong = Boolean(m.flagged);
+      const paintMark = () => { mark.textContent = wrong ? "Yanlış işaretlendi · geri al" : "Yanlış cevap"; };
+      paintMark();
+      mark.addEventListener("click", async () => {
+        try {
+          await api(`/api/messages/${m.id}/flag`, { method: "POST", body: JSON.stringify({ wrong: !wrong }) });
+          wrong = !wrong;
+          paintMark();
+        } catch (error) {
+          toast(error.message);
+        }
+      });
+      node.append(el("br"), mark);
+      return node;
+    };
+    const paint = (messages) => {
+      history.replaceChildren(...messages.map(bubble));
+      history.scrollTop = history.scrollHeight;
+    };
+    box.addEventListener("toggle", async () => {
+      if (!box.open) return;
+      try { paint(await api(`/api/chats/${chat.chat_id}/messages`)); } catch (error) { toast(error.message); }
+    });
+    if (!meta) return box;
     const form = el("form", "composer");
     const input = el("input");
     input.maxLength = 1000;
@@ -232,15 +265,7 @@
     const send = el("button", "btn", "Gönder");
     send.type = "submit";
     form.append(input, send);
-    box.append(history, form);
-    const paint = (messages) => {
-      history.replaceChildren(...messages.map((m) => el("div", `bubble ${m.role === "customer" ? "customer" : "assistant"}`, m.text)));
-      history.scrollTop = history.scrollHeight;
-    };
-    box.addEventListener("toggle", async () => {
-      if (!box.open) return;
-      try { paint(await api(`/api/chats/${chat.chat_id}/messages`)); } catch (error) { toast(error.message); }
-    });
+    box.append(form);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const text = input.value.trim();
@@ -256,6 +281,68 @@
       send.disabled = false;
     });
     return box;
+  }
+
+  async function loadReport() {
+    const questions = $("report-questions");
+    try {
+      const r = await api("/api/report");
+      $("report-title").textContent = `Son ${r.days} gün`;
+      $("report-numbers").replaceChildren(...[
+        `${r.chats} sohbet, ${r.without_human} tanesi sana gerek kalmadan ilerledi`,
+        `${r.replies} asistan cevabı`,
+        `${r.handoffs} devir`,
+        `${r.wrong} yanlış işaretlenen cevap`,
+      ].map((text) => el("li", "", text)));
+      if (!r.questions.length) {
+        questions.replaceChildren(el("p", "muted small", "Henüz devredilen soru yok."));
+        return;
+      }
+      questions.replaceChildren(...r.questions.map((q) => {
+        const item = el("article", "chat");
+        item.append(el("p", "", q.question), el("p", "muted small", q.reason || "neden belirtilmedi"));
+        const add = el("button", "btn ghost", "Cevabını bilgi bankasına ekle");
+        add.type = "button";
+        add.addEventListener("click", () => {
+          const box = $("profile").elements.knowledge;
+          show("setup");
+          box.value = `${box.value.trim()}\n\nSoru: ${q.question}\nCevap: ___`.trim();
+          box.focus();
+          box.setSelectionRange(box.value.length - 3, box.value.length);
+          toast("___ yerine cevabını yazıp kaydet");
+        });
+        item.append(add);
+        return item;
+      }));
+    } catch (error) {
+      questions.replaceChildren(el("div", "empty", error.message));
+    }
+  }
+
+  // ------------------------------------------------------------ starter templates
+  const TEMPLATES = {
+    "Güzellik salonu / kuaför": { about: "___ ilçesinde güzellik salonu.", knowledge: "Hizmetler ve fiyatlar:\n- ___: ___ TL\n- ___: ___ TL\nÇalışma saatleri: ___\nAdres: ___\nRandevu: gün ve saat isteğini al, onayı işletme verir.\nİptal kuralı: ___", handoff: "Randevu onayı, şikayet ve cilt/sağlık sorularında devret." },
+    "Klinik / diş": { about: "___ ilçesinde klinik.", knowledge: "Hizmetler: ___\nMuayene ücreti: ___ TL\nÇalışma saatleri: ___\nAdres: ___\nRandevu: ad, telefon ve uygun gün sor; onayı klinik verir.\nTedavi fiyatı muayeneden sonra netleşir.", handoff: "Ağrı, ilaç, teşhis ya da sağlık durumu anlatılırsa hemen devret." },
+    "Restoran / pastane": { about: "___ ilçesinde restoran.", knowledge: "Menü ve fiyatlar:\n- ___: ___ TL\nÇalışma saatleri: ___\nPaket servis bölgesi: ___\nÖdeme: ___\nSipariş ve rezervasyon için kişi sayısı ve saat sor.", handoff: "Büyük sipariş, alerji sorusu ve şikayette devret." },
+    "Kurs / eğitim": { about: "___ eğitimi veren kurs.", knowledge: "Programlar ve ücretler:\n- ___: ___ TL, ___ hafta\nDers günleri: ___\nAdres: ___\nDeneme dersi: ___\nKayıt için ad ve ilgilenilen programı sor.", handoff: "İndirim, taksit ve kayıt onayında devret." },
+    "Online mağaza": { about: "___ satan online mağaza.", knowledge: "Ürünler ve fiyatlar:\n- ___: ___ TL\nKargo: ___ iş günü, ücreti ___ TL\nİade: ___\nÖdeme: ___", handoff: "İade, hasarlı ürün, ödeme sorunu ve sipariş takibinde devret." },
+  };
+
+  function fillTemplates() {
+    const select = $("template");
+    select.append(...Object.keys(TEMPLATES).map((name) => new Option(name, name)));
+    select.addEventListener("change", () => {
+      const t = TEMPLATES[select.value];
+      if (!t) return;
+      const fields = $("profile").elements;
+      let skipped = false;
+      for (const [name, value] of [["about", t.about], ["knowledge", t.knowledge], ["handoff_note", t.handoff]]) {
+        if (fields[name].value.trim()) skipped = true;  // never overwrite what the owner wrote
+        else fields[name].value = value;
+      }
+      toast(skipped ? "Dolu kutulara dokunulmadı" : "Şablon eklendi, ___ yerlerini doldur");
+      select.value = "";
+    });
   }
 
   async function buy() {
@@ -353,6 +440,7 @@
     $("try-form").addEventListener("submit", sendTry);
     $("try-reset").addEventListener("click", () => { thread = []; renderThread(); });
     $("buy").addEventListener("click", buy);
+    fillTemplates();
     $("support").addEventListener("click", () => alertBox((state && state.support) || "Destek bilgisi yok."));
     $("terms").addEventListener("click", () => alertBox((state && state.terms) || "Koşullar tanımlanmadı."));
 

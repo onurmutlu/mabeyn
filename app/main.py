@@ -49,6 +49,10 @@ class Toggle(BaseModel):
     active: bool
 
 
+class Flag(BaseModel):
+    wrong: bool
+
+
 class Reply(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
@@ -181,6 +185,17 @@ def create_app(settings: Settings | None = None, store: Store | None = None, api
         owner_id = owner(x_telegram_init_data, authorization)
         await service.owner_reply(owner_id, chat_id, body.text)
         return service.messages(owner_id, chat_id)
+
+    @app.get("/api/report")
+    async def report(x_telegram_init_data: str | None = Header(None),
+                    authorization: str | None = Header(None)):
+        return service.report(owner(x_telegram_init_data, authorization))
+
+    @app.post("/api/messages/{message_id}/flag")
+    async def flag(message_id: int, body: Flag, x_telegram_init_data: str | None = Header(None),
+                    authorization: str | None = Header(None)):
+        service.flag(owner(x_telegram_init_data, authorization), message_id, body.wrong)
+        return {"ok": True}
 
     @app.get("/meta/webhook")
     async def meta_verify(request: Request):

@@ -18,6 +18,7 @@ LLM = Callable[[str, list], Awaitable[str]]
 MAX_UPDATE_FAILURES = 3
 CHANNEL_NAMES = {"whatsapp": "WhatsApp", "instagram": "Instagram"}
 # Meta requires people to be told they are talking to an automated service.
+BLANK = "___"  # left by the starter templates for the owner to fill in
 DISCLOSURE = "🤖 Yapay zeka asistanı yanıtlıyor.\n\n"
 
 
@@ -139,7 +140,9 @@ class Vekil:
                 raise
             self.store.add_message(owner_id, chat_id, "assistant", decision.reply)
             self.store.count_reply(owner_id, chat_id, paid=quota["plan"] == "paid")
+            self.store.add_event(owner_id, chat_id, "reply")
         if decision.handoff:
+            self.store.add_event(owner_id, chat_id, "handoff", decision.reason, text)
             self.store.set_chat_status(owner_id, chat_id, "handoff", decision.reason)
             who = _name(sender) or "Bir müşteri"
             handle = f" (@{sender['username']})" if sender.get("username") else ""
@@ -212,6 +215,7 @@ class Vekil:
                 return
             self.store.add_message(owner_id, chat_id, "assistant", decision.reply)
             self.store.count_reply(owner_id, chat_id, paid=quota["plan"] == "paid")
+            self.store.add_event(owner_id, chat_id, "reply")
         if decision.handoff:
             await self._hand_off(account, chat_id, decision.reason, label, message.text)
 
@@ -226,6 +230,7 @@ class Vekil:
             self.store.first_external(contact["channel_id"], mid)
 
     async def _hand_off(self, account, chat_id: int, reason: str, who: str, last: str) -> None:
+        self.store.add_event(account["owner_id"], chat_id, "handoff", reason, "" if last == "(medya)" else last)
         self.store.set_chat_status(account["owner_id"], chat_id, "handoff", reason)
         await self._notify(account["user_chat_id"] or account["owner_id"],
                            f"🙋 {who} seni bekliyor.\nNeden: {reason or 'belirtilmedi'}\n"
@@ -328,8 +333,18 @@ class Vekil:
                          for c in self.store.channels(owner_id)],
         }
 
+    def report(self, owner_id: int, days: int = 30) -> dict:
+        days = min(days, self.settings.retention_days)
+        return {"days": days, **self.store.report(owner_id, time.time() - days * 86400)}
+
+    def flag(self, owner_id: int, message_id: int, wrong: bool) -> None:
+        if not self.store.flag(owner_id, message_id, wrong):
+            raise ServiceError("Mesaj bulunamadı.", 404)
+
     def set_active(self, owner_id: int, active: bool) -> None:
         account = self.store.account(owner_id)
+        if active and any(BLANK in account[k] for k in ("knowledge", "about")):
+            raise ServiceError("İşletme bilgilerinde doldurulmamış yerler (___) var. Önce onları doldur ya da sil.")
         if active and not (account["business_name"] and account["knowledge"]):
             raise ServiceError("Önce işletme adını ve bilgi bankasını doldur.")
         self.store.set_active(owner_id, active)
