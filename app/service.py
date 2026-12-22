@@ -9,7 +9,16 @@ from typing import Awaitable, Callable
 
 from .assistant import Decision, conversation, parse, system_prompt
 from .config import SUBSCRIPTION_PERIOD, Settings
-from .meta import INSTAGRAM, WINDOW, Inbound, MetaError, unseal
+from .meta import (
+    COMMENT_WINDOW,
+    INSTAGRAM,
+    WINDOW,
+    Comment,
+    Inbound,
+    MetaError,
+    seal,
+    unseal,
+)
 from .store import Store
 
 log = logging.getLogger("vekil")
@@ -178,8 +187,10 @@ class Vekil:
 
         sent_at = message.timestamp or time.time()
         self.store.set_last_inbound(chat_id, sent_at)
-        label = message.name or f"{CHANNEL_NAMES[message.kind]} müşterisi"
-        handle = message.contact_id if message.kind != INSTAGRAM else ""
+        name, handle = message.name, message.contact_id
+        if message.kind == INSTAGRAM:
+            name, handle = await self._instagram_profile(chat_id)
+        label = name or f"{CHANNEL_NAMES[message.kind]} müşterisi"
         self.store.touch_chat(owner_id, chat_id, label, handle, message.text or "(medya)")
         state = self.store.chat(owner_id, chat_id)
         if message.text:
@@ -218,6 +229,84 @@ class Vekil:
             self.store.add_event(owner_id, chat_id, "reply")
         if decision.handoff:
             await self._hand_off(account, chat_id, decision.reason, label, message.text)
+
+    async def _instagram_profile(self, chat_id: int) -> tuple[str, str]:
+        """Name and @username of an Instagram customer, asked from Meta once and then kept."""
+        contact = self.store.contact(chat_id)
+        if not contact:
+            return "", ""
+        if contact["profile_checked"] or not self.meta:
+            return contact["name"], contact["username"]
+        name = username = ""
+        try:
+            name, username = await self.meta.instagram_profile(
+                unseal(contact["token"], self.settings.channel_key), contact["contact_id"])
+        except MetaError as exc:  # needs the instagram_business_basic permission; never blocks the reply
+            log.info("Instagram profili alınamadı: %s", exc)
+        self.store.set_contact_profile(chat_id, name, username)
+        return name, username
+
+    async def handle_comment(self, comment: Comment) -> None:
+        """A new comment on a post: answer it once, privately, in DM. Off unless INSTAGRAM_COMMENT_DM is set."""
+        if not self.settings.instagram_comment_dm or not self.meta:
+            return
+        channel = self.store.channel_by_external(INSTAGRAM, comment.account_id)
+        if not channel:
+            return
+        if not self.store.first_external(channel["id"], "comment:" + comment.comment_id):
+            return
+        if time.time() - comment.timestamp > COMMENT_WINDOW:
+            return
+        owner_id = channel["owner_id"]
+        account = self.store.account(owner_id)
+        # Comments get their own conversation; Meta may give the commenter a different id in DMs.
+        chat_id = self.store.contact_chat_id(channel["id"], "comment:" + comment.from_id)
+        async with self._locks.setdefault(chat_id, asyncio.Lock()):
+            label = f"@{comment.username}" if comment.username else "Instagram yorumu"
+            question = f"[Gönderiye yorum] {comment.text}"
+            self.store.touch_chat(owner_id, chat_id, label, comment.username, question)
+            self.store.add_message(owner_id, chat_id, "customer", question)
+            if not account["active"]:
+                return
+            quota = self.allowance(account)
+            if quota["left"] <= 0:
+                await self._quota_notice(account)
+                return
+            decision = await self.decide(account, self.store.history(owner_id, chat_id, 4), "Instagram yorumu")
+            if decision.reply:
+                try:
+                    await self.meta.private_reply(channel["external_id"], unseal(channel["token"], self.settings.channel_key),
+                                                  comment.comment_id, DISCLOSURE + decision.reply)
+                except MetaError as exc:
+                    log.error("Yoruma DM gönderilemedi: %s", exc)
+                    await self._hand_off(account, chat_id, "Yoruma DM gönderilemedi, kanal izinlerini kontrol et",
+                                         label, comment.text)
+                    return
+                self.store.add_message(owner_id, chat_id, "assistant", decision.reply)
+                self.store.count_reply(owner_id, chat_id, paid=quota["plan"] == "paid")
+                self.store.add_event(owner_id, chat_id, "reply")
+            if decision.handoff:
+                await self._hand_off(account, chat_id, decision.reason, label, comment.text)
+
+    async def refresh_tokens(self) -> tuple[int, int]:
+        """Refreshes Instagram tokens before their 60 days run out. Returns (refreshed, failed)."""
+        if not self.meta:
+            return 0, 0
+        ok = failed = 0
+        for channel in self.store.stale_tokens(INSTAGRAM, time.time() - self.settings.token_refresh_days * 86400):
+            try:
+                token = await self.meta.refresh_instagram_token(unseal(channel["token"], self.settings.channel_key))
+            except MetaError as exc:
+                failed += 1
+                log.error("Instagram anahtarı yenilenemedi (kanal #%s): %s", channel["id"], exc)
+                account = self.store.account(channel["owner_id"])
+                await self._notify(account["user_chat_id"] or account["owner_id"] if account else None,
+                                   f"⚠️ Instagram kanalının ({channel['label'] or channel['external_id']}) erişim anahtarı "
+                                   "yenilenemedi. Süresi dolmadan yeni anahtarla `channel-add` komutunu tekrar çalıştır.")
+                continue
+            self.store.set_channel_token(channel["id"], seal(token, self.settings.channel_key))
+            ok += 1
+        return ok, failed
 
     async def _meta_send(self, chat_id: int, text: str) -> None:
         contact = self.store.contact(chat_id)

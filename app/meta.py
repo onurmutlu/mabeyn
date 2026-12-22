@@ -1,4 +1,5 @@
-"""WhatsApp Cloud API and Instagram messaging: signatures, webhook parsing, sending.
+"""WhatsApp Cloud API and Instagram messaging: signatures, webhook parsing, sending,
+Instagram comment private replies, profile lookup and token refresh.
 
 Direct-developer mode: the operator connects numbers/accounts they own with
 `python -m app.cli channel-add`. Connecting third-party businesses self-serve needs
@@ -9,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -17,6 +19,7 @@ from cryptography.fernet import Fernet, InvalidToken
 WHATSAPP, INSTAGRAM = "whatsapp", "instagram"
 KINDS = (WHATSAPP, INSTAGRAM)
 WINDOW = 24 * 3600  # free-form replies are only allowed this long after the customer's last message
+COMMENT_WINDOW = 7 * 24 * 3600  # one private reply per comment, within this long
 LIMITS = {WHATSAPP: 4096, INSTAGRAM: 1000}
 
 
@@ -35,6 +38,18 @@ class Inbound:
     timestamp: float = 0
     echo: bool = False   # sent from the business account itself (Instagram)
     app_id: str = ""
+
+
+@dataclass(frozen=True)
+class Comment:
+    """A comment on one of the business's Instagram posts or reels."""
+    account_id: str      # our Instagram user id
+    comment_id: str
+    from_id: str
+    username: str
+    text: str
+    media_id: str = ""
+    timestamp: float = 0
 
 
 def _fernet(secret: str) -> Fernet:
@@ -93,6 +108,28 @@ def parse_webhook(payload: dict) -> list[Inbound]:
     return [i for i in out if i.account_id and i.contact_id and i.message_id]
 
 
+def parse_comments(payload: dict) -> list[Comment]:
+    """Instagram `comments` webhook changes; our own comments and replies are skipped."""
+    out: list[Comment] = []
+    if payload.get("object") != "instagram":
+        return out
+    for entry in payload.get("entry") or []:
+        account = str(entry.get("id", ""))
+        for change in entry.get("changes") or []:
+            if change.get("field") != "comments":
+                continue
+            value = change.get("value") or {}
+            sender = value.get("from") or {}
+            if not value.get("id") or not sender.get("id") or str(sender["id"]) == account:
+                continue
+            if value.get("parent_id"):  # a reply inside a thread, usually the business answering
+                continue
+            out.append(Comment(account, str(value["id"]), str(sender["id"]), str(sender.get("username") or ""),
+                               str(value.get("text") or "").strip(), str((value.get("media") or {}).get("id") or ""),
+                               float(entry.get("time") or time.time())))
+    return [c for c in out if c.account_id and c.text]
+
+
 def clip(kind: str, text: str) -> str:
     """Instagram limits bytes, WhatsApp characters."""
     limit = LIMITS[kind]
@@ -106,6 +143,18 @@ class MetaAPI:
         self.version = version
         self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(30.0))
 
+    async def _request(self, method: str, url: str, token: str | None = None, **kwargs) -> dict:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            response = await self.client.request(method, url, headers=headers, **kwargs)
+            data = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise MetaError(type(exc).__name__) from None
+        if response.status_code != 200:
+            error = data.get("error") or {}
+            raise MetaError(f"{response.status_code} kod={error.get('code')}")
+        return data
+
     async def send_text(self, kind: str, account_id: str, token: str, to: str, text: str) -> str:
         """Returns the platform message id."""
         if kind == WHATSAPP:
@@ -115,16 +164,34 @@ class MetaAPI:
             url = f"https://graph.instagram.com/{self.version}/{account_id}/messages"
             body = {"recipient": {"id": to}, "message": {"text": clip(kind, text)}}
         try:
-            response = await self.client.post(url, json=body, headers={"Authorization": f"Bearer {token}"})
-            data = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise MetaError(type(exc).__name__) from None
-        if response.status_code != 200:
-            error = data.get("error") or {}
-            raise MetaError(f"{kind} {response.status_code} kod={error.get('code')}")
+            data = await self._request("POST", url, token, json=body)
+        except MetaError as exc:
+            raise MetaError(f"{kind} {exc}") from None
         if kind == WHATSAPP:
             return str((data.get("messages") or [{}])[0].get("id", ""))
         return str(data.get("message_id", ""))
+
+    async def private_reply(self, account_id: str, token: str, comment_id: str, text: str) -> str:
+        """Instagram: a DM to whoever wrote the comment. Allowed once per comment, within 7 days."""
+        url = f"https://graph.instagram.com/{self.version}/{account_id}/messages"
+        body = {"recipient": {"comment_id": comment_id}, "message": {"text": clip(INSTAGRAM, text)}}
+        data = await self._request("POST", url, token, json=body)
+        return str(data.get("message_id", ""))
+
+    async def instagram_profile(self, token: str, igsid: str) -> tuple[str, str]:
+        """(name, username) of someone who messaged the business."""
+        data = await self._request("GET", f"https://graph.instagram.com/{self.version}/{igsid}", token,
+                                   params={"fields": "name,username"})
+        return str(data.get("name") or ""), str(data.get("username") or "")
+
+    async def refresh_instagram_token(self, token: str) -> str:
+        """Long-lived Instagram user tokens last 60 days; refreshing gives another 60.
+        Only works on a token that is at least 24 hours old and still valid."""
+        data = await self._request("GET", "https://graph.instagram.com/refresh_access_token",
+                                   params={"grant_type": "ig_refresh_token", "access_token": token})
+        if not data.get("access_token"):
+            raise MetaError("yenileme yanıtında anahtar yok")
+        return str(data["access_token"])
 
     async def close(self):
         await self.client.aclose()

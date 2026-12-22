@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from . import initdata, webauth
 from .config import Settings
 from .llm import make_llm
-from .meta import MetaAPI, parse_webhook, valid_signature
+from .meta import MetaAPI, parse_comments, parse_webhook, valid_signature
 from .service import ServiceError, Vekil, process_update
 from .store import Store
 from .telegram import BotAPI, TelegramError
@@ -86,11 +86,24 @@ def create_app(settings: Settings | None = None, store: Store | None = None, api
                 store.purge(time.time() - settings.retention_days * 86400)
                 await asyncio.sleep(86400)
 
-        cleaner = asyncio.create_task(retention())
+        async def token_refresh():
+            while True:
+                try:
+                    refreshed, failed = await service.refresh_tokens()
+                    if refreshed or failed:
+                        log.info("Instagram anahtarları: %s yenilendi, %s başarısız", refreshed, failed)
+                except Exception as exc:  # noqa: BLE001 - the loop must survive
+                    log.error("Anahtar yenileme hatası: %s", type(exc).__name__)
+                await asyncio.sleep(86400)
+
+        tasks = [asyncio.create_task(retention())]
+        if settings.meta_enabled:
+            tasks.append(asyncio.create_task(token_refresh()))
         try:
             yield
         finally:
-            cleaner.cancel()
+            for task in tasks:
+                task.cancel()
             if own_meta:
                 await meta.close()
             if own_api:
@@ -211,6 +224,12 @@ def create_app(settings: Settings | None = None, store: Store | None = None, api
         except Exception as exc:  # noqa: BLE001 - never let one message stop the rest
             log.error("Meta mesajı işlenemedi: %s", type(exc).__name__)
 
+    async def handle_comment(comment):
+        try:
+            await service.handle_comment(comment)
+        except Exception as exc:  # noqa: BLE001
+            log.error("Instagram yorumu işlenemedi: %s", type(exc).__name__)
+
     @app.post("/meta/webhook")
     async def meta_webhook(request: Request, background: BackgroundTasks,
                            x_hub_signature_256: str | None = Header(None)):
@@ -219,12 +238,15 @@ def create_app(settings: Settings | None = None, store: Store | None = None, api
         if not settings.meta_enabled or not valid_signature(body, x_hub_signature_256 or "", secrets):
             raise HTTPException(403)
         try:
-            messages = parse_webhook(json.loads(body))
+            payload = json.loads(body)
+            messages, comments = parse_webhook(payload), parse_comments(payload)
         except (ValueError, TypeError, AttributeError):
             raise HTTPException(400) from None
         # Answer Meta at once; the model call happens after the response.
         for message in messages:
             background.add_task(handle_meta, message)
+        for comment in comments:
+            background.add_task(handle_comment, comment)
         return {"ok": True}
 
     @app.get("/legal/{page}")

@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS channels(
     token TEXT NOT NULL,                    -- encrypted access token
     label TEXT NOT NULL DEFAULT '',
     created REAL NOT NULL,
+    token_updated REAL NOT NULL DEFAULT 0,  -- last time the token was set or refreshed
     UNIQUE(kind, external_id));
 -- Customers on Meta channels. Their chat_id is -id, so it never collides with Telegram ids.
 CREATE TABLE IF NOT EXISTS contacts(
@@ -71,6 +72,9 @@ CREATE TABLE IF NOT EXISTS contacts(
     channel_id INTEGER NOT NULL,
     external_id TEXT NOT NULL,
     last_inbound REAL NOT NULL DEFAULT 0,
+    name TEXT NOT NULL DEFAULT '',          -- Instagram profile, looked up once
+    username TEXT NOT NULL DEFAULT '',
+    profile_checked REAL NOT NULL DEFAULT 0,
     UNIQUE(channel_id, external_id));
 CREATE TABLE IF NOT EXISTS seen_external(channel_id INTEGER, mid TEXT, created REAL, PRIMARY KEY(channel_id, mid));
 -- One row per assistant answer or hand-off; feeds the report.
@@ -104,6 +108,23 @@ class Store:
         if str(path) != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Columns added after the first release; CREATE TABLE IF NOT EXISTS does not add them."""
+        added = {
+            "channels": {"token_updated": "REAL NOT NULL DEFAULT 0"},
+            "contacts": {"name": "TEXT NOT NULL DEFAULT ''", "username": "TEXT NOT NULL DEFAULT ''",
+                         "profile_checked": "REAL NOT NULL DEFAULT 0"},
+        }
+        with self.db:
+            for table, columns in added.items():
+                have = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+                for column, ddl in columns.items():
+                    if column not in have:
+                        self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+                        if column == "token_updated":
+                            self.db.execute("UPDATE channels SET token_updated=created")
 
     # accounts -----------------------------------------------------------------
     def account(self, owner_id: int):
@@ -233,9 +254,10 @@ class Store:
             raise ValueError("Bu kanal başka bir hesaba bağlı; önce kaldır.")
         with self.db:
             self.db.execute(
-                "INSERT INTO channels(owner_id,kind,external_id,token,label,created) VALUES(?,?,?,?,?,?) "
-                "ON CONFLICT(kind,external_id) DO UPDATE SET token=excluded.token, label=excluded.label",
-                (owner_id, kind, external_id, token, label[:64], time.time()))
+                "INSERT INTO channels(owner_id,kind,external_id,token,label,created,token_updated) "
+                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind,external_id) DO UPDATE SET token=excluded.token, "
+                "label=excluded.label, token_updated=excluded.token_updated",
+                (owner_id, kind, external_id, token, label[:64], time.time(), time.time()))
         return self.channel_by_external(kind, external_id)["id"]
 
     def channel_by_external(self, kind: str, external_id: str):
@@ -246,6 +268,14 @@ class Store:
         if owner_id is None:
             return self.db.execute("SELECT * FROM channels ORDER BY id").fetchall()
         return self.db.execute("SELECT * FROM channels WHERE owner_id=? ORDER BY id", (owner_id,)).fetchall()
+
+    def set_channel_token(self, channel_id: int, token: str) -> None:
+        with self.db:
+            self.db.execute("UPDATE channels SET token=?, token_updated=? WHERE id=?", (token, time.time(), channel_id))
+
+    def stale_tokens(self, kind: str, older_than: float):
+        return self.db.execute("SELECT * FROM channels WHERE kind=? AND token_updated<? ORDER BY id",
+                               (kind, older_than)).fetchall()
 
     def remove_channel(self, channel_id: int) -> bool:
         with self.db:
@@ -261,13 +291,19 @@ class Store:
     def contact(self, chat_id: int):
         """The contact joined with its channel, or None (Telegram chat or removed channel)."""
         return self.db.execute(
-            "SELECT c.id, c.external_id AS contact_id, c.last_inbound, h.id AS channel_id, h.owner_id, h.kind, "
+            "SELECT c.id, c.external_id AS contact_id, c.last_inbound, c.name, c.username, c.profile_checked, "
+            "h.id AS channel_id, h.owner_id, h.kind, "
             "h.external_id AS account_id, h.token FROM contacts c JOIN channels h ON h.id=c.channel_id "
             "WHERE c.id=?", (-chat_id,)).fetchone()
 
     def set_last_inbound(self, chat_id: int, when: float) -> None:
         with self.db:
             self.db.execute("UPDATE contacts SET last_inbound=MAX(last_inbound,?) WHERE id=?", (when, -chat_id))
+
+    def set_contact_profile(self, chat_id: int, name: str, username: str) -> None:
+        with self.db:
+            self.db.execute("UPDATE contacts SET name=?, username=?, profile_checked=? WHERE id=?",
+                            (name[:64], username[:64], time.time(), -chat_id))
 
     def first_external(self, channel_id: int, mid: str) -> bool:
         with self.db:

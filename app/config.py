@@ -51,6 +51,8 @@ class Settings:
     meta_verify_token: str = ""
     meta_api_version: str = "v26.0"
     channel_key: str = ""                    # encrypts channel access tokens at rest
+    instagram_comment_dm: bool = False       # answer new post comments with one private DM
+    token_refresh_days: int = 30             # refresh Instagram tokens (valid 60 days) this often
     retention_days: int = 90                 # message history is deleted after this
 
     @property
@@ -90,6 +92,8 @@ class Settings:
             meta_verify_token=env("META_VERIFY_TOKEN", ""),
             meta_api_version=env("META_API_VERSION", "v26.0"),
             channel_key=env("CHANNEL_KEY", ""),
+            instagram_comment_dm=_bool(env("INSTAGRAM_COMMENT_DM")),
+            token_refresh_days=int(env("TOKEN_REFRESH_DAYS", "30")),
             retention_days=int(env("RETENTION_DAYS", "90")),
         )
         settings.check()
@@ -110,5 +114,7 @@ class Settings:
             raise ConfigError("Plan değerleri pozitif olmalı")
         if self.meta_enabled and (len(self.meta_verify_token) < 16 or len(self.channel_key) < 32):
             raise ConfigError("Meta kanalları için META_VERIFY_TOKEN (16+) ve CHANNEL_KEY (32+) gerekli")
+        if not 1 <= self.token_refresh_days <= 50:
+            raise ConfigError("TOKEN_REFRESH_DAYS 1 ile 50 arasında olmalı (anahtarlar 60 günde biter)")
         if self.retention_days < 1:
             raise ConfigError("RETENTION_DAYS en az 1 olmalı")

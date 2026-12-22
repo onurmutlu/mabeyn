@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import json
@@ -7,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.meta import MetaError, clip, seal
+from app.meta import MetaError, clip, parse_comments, seal, unseal
 from tests.conftest import ADMIN, OWNER, init_data, make_settings
 
 APP_SECRET, VERIFY, KEY, NUMBER, IG = "meta-secret", "v" * 20, "k" * 40, "111222333", "178900001"
@@ -16,6 +17,26 @@ APP_SECRET, VERIFY, KEY, NUMBER, IG = "meta-secret", "v" * 20, "k" * 40, "111222
 class FakeMeta:
     def __init__(self):
         self.sent, self.fail = [], False
+        self.private, self.profiles, self.profile_calls, self.refreshed = [], {}, [], []
+        self.refresh_fail = False
+
+    async def instagram_profile(self, token, igsid):
+        self.profile_calls.append(igsid)
+        if igsid not in self.profiles:
+            raise MetaError("400 kod=100")
+        return self.profiles[igsid]
+
+    async def private_reply(self, account_id, token, comment_id, text):
+        if self.fail:
+            raise MetaError("down")
+        self.private.append((account_id, token, comment_id, text))
+        return f"pr-{len(self.private)}"
+
+    async def refresh_instagram_token(self, token):
+        if self.refresh_fail:
+            raise MetaError("400 kod=190")
+        self.refreshed.append(token)
+        return token + "-new"
 
     async def send_text(self, kind, account_id, token, to, text):
         if self.fail:
@@ -30,8 +51,10 @@ def meta():
 
 
 @pytest.fixture
-def mc(api, llm, store, meta):
-    settings = make_settings(meta_app_id="42", meta_app_secret=APP_SECRET, meta_verify_token=VERIFY, channel_key=KEY)
+def mc(api, llm, store, meta, request):
+    extra = getattr(request, "param", {})
+    settings = make_settings(meta_app_id="42", meta_app_secret=APP_SECRET, meta_verify_token=VERIFY, channel_key=KEY,
+                             **extra)
     with TestClient(create_app(settings, store, api, llm, meta)) as client:
         store.add_channel(OWNER, "whatsapp", NUMBER, seal("wa-token", KEY))
         store.add_channel(OWNER, "instagram", IG, seal("ig-token", KEY))
@@ -178,3 +201,108 @@ def test_own_business_has_no_quota(api, llm, store):
 
 def test_instagram_text_is_clipped_by_bytes():
     assert len(clip("instagram", "ş" * 900).encode()) <= 1000
+
+
+def comment(text="Fiyatı ne kadar?", cid="c1", sender="777", username="ayse", parent=None, account=IG):
+    value = {"id": cid, "text": text, "from": {"id": sender, "username": username}, "media": {"id": "md1"}}
+    if parent:
+        value["parent_id"] = parent
+    return {"object": "instagram", "entry": [{"id": account, "time": int(time.time()),
+                                              "changes": [{"field": "comments", "value": value}]}]}
+
+
+def test_instagram_customer_name_is_looked_up_once(mc, meta):
+    meta.profiles["555"] = ("Ayşe Yılmaz", "ayse.y")
+    post(mc, ig())
+    post(mc, ig("Bir şey daha", "m2"))
+    assert meta.profile_calls == ["555"]
+    row = chats(mc)[0]
+    assert row["name"] == "Ayşe Yılmaz" and row["username"] == "ayse.y"
+
+
+def test_missing_profile_permission_does_not_block_the_reply(mc, meta):
+    post(mc, ig())
+    assert len(meta.sent) == 1 and chats(mc)[0]["name"] == "Instagram müşterisi"
+    post(mc, ig("?", "m2"))
+    assert meta.profile_calls == ["555"]  # not asked again
+
+
+def test_comment_parsing_skips_own_comments_and_thread_replies():
+    assert len(parse_comments(comment())) == 1
+    assert not parse_comments(comment(sender=IG))
+    assert not parse_comments(comment(parent="c0"))
+    assert not parse_comments(comment(text="  "))
+    assert not parse_comments({"object": "page", "entry": []})
+
+
+def test_comment_dm_is_off_by_default(mc, meta, llm):
+    llm.say("Merhaba!")
+    post(mc, comment())
+    assert not meta.private and not meta.sent
+
+
+@pytest.mark.parametrize("mc", [{"instagram_comment_dm": True}], indirect=True)
+def test_comment_gets_one_private_dm(mc, meta, llm):
+    llm.say("Fiyatlar DM'de: 500 TL.")
+    post(mc, comment())
+    post(mc, comment())  # Meta redelivery
+    assert len(meta.private) == 1
+    account, token, cid, text = meta.private[0]
+    assert (account, token, cid) == (IG, "ig-token", "c1")
+    assert text.startswith("🤖") and text.endswith("500 TL.")
+    assert "Instagram yorumu mesaj asistanısın" in llm.prompts[-1][0]
+    row = chats(mc)[0]
+    assert row["name"] == "@ayse" and row["channel"] == "instagram"
+
+
+@pytest.mark.parametrize("mc", [{"instagram_comment_dm": True}], indirect=True)
+def test_failed_comment_dm_hands_off(mc, meta, llm, api):
+    llm.say("x")
+    meta.fail = True
+    post(mc, comment())
+    assert chats(mc)[0]["status"] == "handoff"
+    assert api.of("sendMessage")[-1]["chat_id"] == OWNER
+
+
+@pytest.mark.parametrize("mc", [{"instagram_comment_dm": True}], indirect=True)
+def test_comment_on_unknown_account_is_ignored(mc, meta, llm):
+    llm.say("x")
+    post(mc, comment(account="999"))
+    assert not meta.private
+
+
+def test_stale_instagram_tokens_are_refreshed(mc, meta, store):
+    service = mc.app.state.service
+    assert asyncio.run(service.refresh_tokens()) == (0, 0)  # fresh tokens are left alone
+    store.db.execute("UPDATE channels SET token_updated=0")
+    assert asyncio.run(service.refresh_tokens()) == (1, 0)  # WhatsApp tokens are permanent
+    assert meta.refreshed == ["ig-token"]
+    channel = store.channel_by_external("instagram", IG)
+    assert unseal(channel["token"], KEY) == "ig-token-new" and channel["token_updated"] > time.time() - 5
+
+
+def test_failed_refresh_warns_the_owner(mc, meta, store, api):
+    meta.refresh_fail = True
+    store.db.execute("UPDATE channels SET token_updated=0")
+    assert asyncio.run(mc.app.state.service.refresh_tokens()) == (0, 1)
+    assert "yenilenemedi" in api.of("sendMessage")[-1]["text"]
+    assert unseal(store.channel_by_external("instagram", IG)["token"], KEY) == "ig-token"
+
+
+def test_old_database_gets_new_columns(tmp_path):
+    import sqlite3
+
+    from app.store import Store
+    path = tmp_path / "old.sqlite3"
+    db = sqlite3.connect(path)
+    db.executescript("""CREATE TABLE channels(id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER NOT NULL,
+        kind TEXT NOT NULL, external_id TEXT NOT NULL, token TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
+        created REAL NOT NULL, UNIQUE(kind, external_id));
+        CREATE TABLE contacts(id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id INTEGER NOT NULL,
+        external_id TEXT NOT NULL, last_inbound REAL NOT NULL DEFAULT 0, UNIQUE(channel_id, external_id));
+        INSERT INTO channels(owner_id,kind,external_id,token,created) VALUES(1,'instagram','x','t',123);""")
+    db.commit()
+    db.close()
+    store = Store(path)
+    assert store.channel_by_external("instagram", "x")["token_updated"] == 123
+    assert "profile_checked" in {r[1] for r in store.db.execute("PRAGMA table_info(contacts)")}
