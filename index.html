@@ -2,8 +2,8 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mabeyn — Ajanslar için WhatsApp ve Instagram AI asistanı</title>
-<meta name="description" content="Müşterilerinizin mesajlarına onların bilgileriyle cevap veren, bilmediğinde insana devreden AI asistan. Ajansınızın hizmeti olarak sunun.">
+<title>Mabeyn — Müşteri mesajlarına cevap veren AI asistan</title>
+<meta name="description" content="WhatsApp, Instagram ve Telegram mesajlarına işletmenizin kendi bilgileriyle cevap veren, bilmediğinde size devreden AI asistan. Telegram'da ilk 50 cevap ücretsiz.">
 <style>
 :root{--ink:#14161f;--soft:#585d6e;--paper:#f7f5f0;--card:#fff;--line:#e4e0d6;--accent:#8a2b3d;--gold:#b08d4f}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
@@ -21,17 +21,53 @@ section{padding:58px 0;border-top:1px solid var(--line)}header.hero{padding:52px
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}.card p{margin:0;color:var(--soft)}
 details{border-bottom:1px solid var(--line);padding:14px 0}summary{cursor:pointer;font-weight:600}details p{margin-top:8px;color:var(--soft)}
+.badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border:1px solid var(--line);border-radius:99px;background:var(--card);font-size:14px;font-weight:600;color:var(--ink);text-decoration:none;margin-bottom:20px}
+.badge i{width:8px;height:8px;border-radius:50%;background:#2f8f5b;display:inline-block}
+.nav-r{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.nav-r .btn{margin:0;padding:9px 16px;font-size:15px}
+.demo{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:760px){.demo{grid-template-columns:1fr}}
+.chat{background:#ece5dd;border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.chat .who{font-size:13px;color:var(--soft);font-weight:600;margin-bottom:4px}
+.m{max-width:85%;padding:9px 12px;border-radius:10px;font-size:15px;line-height:1.45;background:#fff}
+.m.out{align-self:flex-end;background:#dcf5c6}.m small{display:block;font-size:12px;color:var(--soft);margin-top:3px}
+.sys{align-self:center;font-size:12.5px;background:#fff6e0;border:1px solid #ecd9a8;color:#6b5420;padding:6px 12px;border-radius:8px;text-align:center}
+.steps{margin:0;padding-left:20px;color:var(--soft)}.steps li{margin-bottom:10px}.steps b{color:var(--ink)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.chips span{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:5px 12px;font-size:14px}
+.card.free{border-color:var(--accent)}
 footer{border-top:1px solid var(--line);padding:30px 0 50px;font-size:14px;color:var(--soft)}
 </style>
 </head>
 <body>
 <div class="wrap">
-<nav><a class="logo" href="/">Mabeyn<b>.</b></a><span><a href="#fiyat">Fiyat</a> &nbsp; <a href="#pilot">Pilot</a></span></nav>
+<nav><a class="logo" href="/">Mabeyn<b>.</b></a><span class="nav-r"><a href="#fiyat">Fiyat</a><a href="#pilot">Pilot</a><a class="btn" href="https://mabeyn-app.siyahkare.com/app">Ücretsiz dene</a></span></nav>
 <header class="hero">
-  <h1>Müşteriniz yazdığında cevap bekletmeyin.</h1>
-  <p class="lead">Mabeyn, WhatsApp, Instagram DM ve Telegram'dan gelen sorulara işletmenin kendi bilgileriyle cevap verir. Bilmediğini uydurmaz; pazarlık, şikayet ve özel istekleri insana devreder.</p>
-  <a class="btn" href="#pilot">Pilot için yazın</a><a class="btn alt" href="#nasil">Nasıl çalışır?</a>
+  <a class="badge" href="#ucretsiz"><i></i>Telegram'da ilk 50 cevap ücretsiz</a>
+  <h1>Müşteriniz yazar, Mabeyn cevaplar. Son söz sizde.</h1>
+  <p class="lead">WhatsApp, Instagram ve Telegram'dan gelen soruları işletmenizin kendi bilgileriyle cevaplar. Bilmediğini uydurmaz; pazarlığı, şikayeti ve özel isteği size bırakır.</p>
+  <a class="btn" href="https://mabeyn-app.siyahkare.com/app">Telegram'da ücretsiz deneyin</a><a class="btn alt" href="#pilot">WhatsApp ve Instagram pilotu için yazın</a>
+  <div class="chips"><span>WhatsApp</span><span>Instagram DM</span><span>Telegram</span></div>
 </header>
+<section id="ornek">
+  <h2>Bir konuşma, baştan sona</h2>
+  <div class="demo">
+    <div class="chat" aria-label="Örnek WhatsApp konuşması">
+      <div class="who">Örnek · bir güzellik salonunun WhatsApp hattı</div>
+      <div class="m">Merhaba, protez tırnak ne kadar? Cumartesi açık mısınız?</div>
+      <div class="m out">Merhaba! Protez tırnak 1.200 TL. Cumartesi 10.00–18.00 arası açığız.<small>Mabeyn · bilgi bankasından</small></div>
+      <div class="m">3 kişi gelirsek indirim olur mu?</div>
+      <div class="m out">Bunu salon sahibine soruyorum, kısa süre içinde size dönecekler.<small>Mabeyn</small></div>
+      <div class="sys">Pazarlık: sahibine devredildi · bildirim gitti · asistan bu sohbette sustu</div>
+      <div class="m out">3 kişiye %10 yapabiliriz. Saat kaçta gelmek istersiniz?<small>Salon sahibi · panelden</small></div>
+    </div>
+    <ol class="steps">
+      <li><b>Bildiğini cevaplar.</b> Fiyat, saat ve kurallar bilgi bankanızdan gelir.</li>
+      <li><b>Bilmediğini devreder.</b> Pazarlık, şikayet ve özel istekte söz vermez, size bırakır.</li>
+      <li><b>Size haber verir.</b> Devredilen sohbet için bildirim gelir, asistan o sohbette susar.</li>
+      <li><b>Son söz sizde.</b> Cevabı panelden siz yazarsınız; devredilen soruyu tek tıkla bilgi bankasına ekleyebilirsiniz.</li>
+    </ol>
+  </div>
+  <p style="margin-top:16px;color:var(--soft);font-size:14px">Fiyatlar ve konuşma örnektir.</p>
+</section>
 <section id="nasil">
   <h2>Kapıdaki iletişim, kontrol sizde</h2>
   <div class="grid">
@@ -39,6 +75,8 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;font-size:14px;color
     <div class="card"><h3>İnsana devir</h3><p>Devredilen sohbet için bildirim gelir, asistan o sohbette susar. WhatsApp ve Instagram'a panelden cevap yazarsınız.</p></div>
     <div class="card"><h3>Resmi API'ler</h3><p>Meta'nın ve Telegram'ın resmi arayüzleri kullanılır. Şifre paylaşımı veya tarayıcı taklidi yoktur.</p></div>
     <div class="card"><h3>Açık davranır</h3><p>WhatsApp ve Instagram'da konuşmanın başında yapay zeka olduğu belirtilir.</p></div>
+    <div class="card"><h3>Açmadan önce deneyin</h3><p>Paneldeki Dene sekmesinde müşteri gibi yazar, asistanın nasıl cevap verdiğini görürsünüz.</p></div>
+    <div class="card"><h3>Rapor</h3><p>Son 30 günde kaç sohbet oldu, kaçını Mabeyn cevapladı, kaçı size devredildi, kaç cevap yanlış işaretlendi.</p></div>
   </div>
 </section>
 <section>
@@ -54,6 +92,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;font-size:14px;color
   <h2>Fiyat</h2>
   <p class="lead">İşletme başına, KDV hariç. Ajans ortaklarına liste fiyatından %30 indirim.</p>
   <div class="grid">
+    <div class="card free" id="ucretsiz"><h3>Ücretsiz başlangıç</h3><p><b style="font-size:28px;color:var(--ink)">0 TL</b><br>Telegram Business hesabınızda ilk 50 AI cevabı<br>Sonrası aylık Telegram Stars aboneliği<br><a href="https://mabeyn-app.siyahkare.com/app">Hemen deneyin</a></p></div>
     <div class="card"><h3>Tek kanal</h3><p><b style="font-size:28px;color:var(--ink)">4.900 TL</b> / ay<br>Kurulum: 14.900 TL, bir kez<br>WhatsApp, Instagram veya Telegram</p></div>
     <div class="card"><h3>Çoklu kanal</h3><p><b style="font-size:28px;color:var(--ink)">7.900 TL</b> / ay<br>Kurulum: 24.900 TL, bir kez<br>Kanallar tek bilgi bankasıyla</p></div>
   </div>
@@ -62,12 +101,13 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;font-size:14px;color
 <section id="pilot">
   <h2>Kurucu pilot programı</h2>
   <p class="lead">İlk ajanslarla 30 günlük, kapsamı ve ücreti baştan yazılı bir pilot yürütüyoruz. Sonunda kaç mesajın insansız çözüldüğünü, kaçının devredildiğini birlikte sayarız.</p>
-  <a class="btn" href="https://wa.me/905325566496?text=Mabeyn%20pilot%20hakk%C4%B1nda%20bilgi%20almak%20istiyorum">WhatsApp'tan yazın</a>
+  <a class="btn" href="https://wa.me/905325566496?text=Mabeyn%20pilotu%20i%C3%A7in%20yaz%C4%B1yorum.%0A%C4%B0%C5%9Fletme%3A%20%0AKanal%20(WhatsApp%2FInstagram%2FTelegram)%3A%20%0AAyl%C4%B1k%20tahmini%20mesaj%3A%20">WhatsApp'tan yazın</a>
   <a class="btn alt" href="https://t.me/SiyahKare">Telegram</a>
   <a class="btn alt" href="mailto:onurmutlu@gmail.com?subject=Mabeyn%20pilot">E-posta</a>
 </section>
 <section>
   <h2>Sık sorulanlar</h2>
+  <details><summary>Ücretsiz deneme neyi kapsıyor?</summary><p>Mabeyn'i Telegram Business hesabınıza bağlarsınız; ilk 50 AI cevabı ücretsizdir. Açmadan önce Dene sekmesinde test edebilirsiniz. Telegram Business, Telegram Premium gerektirir. WhatsApp ve Instagram kurulumu pilotla yapılır.</p></details>
   <details><summary>Mevcut WhatsApp numaramı kullanabilir miyim?</summary><p>Bu aşamada bot için ayrı bir numara gerekir. Aynı numarada WhatsApp Business uygulamasıyla birlikte çalışma henüz desteklenmiyor.</p></details>
   <details><summary>Asistan ilk mesajı kendisi atar mı?</summary><p>Hayır. Yalnızca size yazan müşteriye, platformun izin verdiği süre içinde cevap verir. Toplu mesaj göndermez.</p></details>
   <details><summary>Sesli mesaj ve fotoğraf?</summary><p>Şimdilik yazılı mesajlara cevap verir; diğerlerini size devreder.</p></details>
